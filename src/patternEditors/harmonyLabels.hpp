@@ -20,7 +20,7 @@ std::string tuningNoteMatch(double pitch, bool useSharp);
 class HarmonyLabels : public Fl_Widget {
 public:
     // A tuned pattern's ratio column, and the gap before it.
-    static constexpr int kRatioColW  = 28;
+    static constexpr int kRatioColW  = 28;   // the narrowest; wider for long ratios
     static constexpr int kRatioGap   = 6;
     static constexpr int kStepIndent = 4;   // the step number, from the left edge
 private:
@@ -36,6 +36,7 @@ private:
     int              chordSize          = 3;
     int              flashVPos          = -1;   // virtual position briefly lit after a click
     Tuning           tuning;                  // not 12-TET: rows are the tuning's steps
+    int              ratioColW_ = kRatioColW;
 
     int         computeTotalTones() const;
     int         toneForRow(int virtualPos) const;   // tone index; -1 for none
@@ -69,6 +70,8 @@ public:
     void setNumRows(int n) { numRows = n; }
     void setBonusDegrees(const std::vector<int>& bd, int gs);
     int  getTotalTones() const { return totalTones; }
+    // The ratio column's width for this pattern: room for its longest ratio.
+    int  ratioColW() const { return ratioColW_; }
     int  getRowOffset()  const { return rowOffset; }
 };
 

@@ -686,9 +686,12 @@ void PatternPanel::populateChordChoice()
             }
             return out;
         };
-        for (int i = 0; i < numBuiltinTunings; ++i)
-            cc.add((std::string("Microtonal/") + builtinTunings[i].name).c_str(), 0, nullptr,
-                   (void*)(kTuningItemBase + i));
+        for (int i = 0; i < numBuiltinTunings; ++i) {
+            const BuiltinTuning& b = builtinTunings[i];
+            // A built-in sits in Microtonal unless it names a menu of its own.
+            const std::string path = std::string(b.submenu ? b.submenu : "Microtonal") + "/";
+            cc.add((path + b.name).c_str(), 0, nullptr, (void*)(kTuningItemBase + i));
+        }
         if (!customTuning_.isTwelveTet())
             cc.add(("Microtonal/" + menuName(customTuning_.name)).c_str(), 0, nullptr,
                    (void*)kCustomTuningItem);

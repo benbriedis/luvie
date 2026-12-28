@@ -55,11 +55,17 @@ struct Tuning {
 
 // The built-in tunings, offered in the scale menu. Hashes are stable identities,
 // stored in the song file; names and order may change.
+//
+// An equal-step tuning gives its step and steps per group. A just intonation
+// scale instead gives `ratios`: its degrees above the root as frequency ratios,
+// the last being the period it repeats at, as a .scl file lists them.
 struct BuiltinTuning {
     const char* hash;
     const char* name;
     double      stepCents;
     int         groupSteps;
+    const char* ratios  = nullptr;   // "9/8 5/4 ... 2/1": a Scale kind of tuning
+    const char* submenu = nullptr;   // its own top-level menu, in place of Microtonal
 };
 
 inline constexpr BuiltinTuning builtinTunings[] = {
@@ -77,15 +83,43 @@ inline constexpr BuiltinTuning builtinTunings[] = {
     {"carlsa", "Carlos alpha", 77.965, 15},
     {"carlsb", "Carlos beta",  63.833, 19},
     {"carlsg", "Carlos gamma", 35.099, 34},
+    // Just intonation: whole-number ratios to the root, which is their 1/1.
+    // Ptolemy's intense diatonic, the textbook just major scale.
+    {"jimaj", "Just major", 0.0, 7,
+     "9/8 5/4 4/3 3/2 5/3 15/8 2/1", "Just intonation"},
+    // The just major scale with the five steps between, in the common 5-limit
+    // spellings.
+    {"ji5chr", "Just chromatic (5-limit)", 0.0, 12,
+     "16/15 9/8 6/5 5/4 4/3 45/32 3/2 8/5 5/3 9/5 15/8 2/1", "Just intonation"},
+    // Pure fifths only (3-limit), from 256/243 up to 243/128.
+    {"pyth12", "Pythagorean", 0.0, 12,
+     "256/243 9/8 32/27 81/64 4/3 729/512 3/2 128/81 27/16 16/9 243/128 2/1",
+     "Just intonation"},
+    // Harmonics 8 to 16 of the root: the overtone scale.
+    {"harm8", "Harmonic series (8-16)", 0.0, 8,
+     "9/8 5/4 11/8 3/2 13/8 7/4 15/8 2/1", "Just intonation"},
 };
 inline constexpr int numBuiltinTunings = sizeof(builtinTunings) / sizeof(builtinTunings[0]);
 
 inline Tuning tuningFromBuiltin(const BuiltinTuning& b)
 {
     Tuning t;
+    t.hash = b.hash;
+    t.name = b.name;
+    if (b.ratios) {
+        t.kind = Tuning::Kind::Scale;
+        std::istringstream in(b.ratios);
+        std::string r;
+        while (in >> r) {
+            const auto slash = r.find('/');
+            const double p = std::stod(r.substr(0, slash));
+            const double q = slash == std::string::npos ? 1.0 : std::stod(r.substr(slash + 1));
+            t.cents.push_back(1200.0 * std::log2(p / q));
+        }
+        t.groupSteps = (int)t.cents.size();
+        return t;
+    }
     t.kind       = Tuning::Kind::Equal;
-    t.hash       = b.hash;
-    t.name       = b.name;
     t.stepCents  = b.stepCents;
     t.groupSteps = b.groupSteps;
     return t;
@@ -94,7 +128,7 @@ inline Tuning tuningFromBuiltin(const BuiltinTuning& b)
 // The built-in a tuning came from, or -1 for 12-TET, a custom EDO or an import.
 inline int builtinTuningIndex(const Tuning& t)
 {
-    if (t.kind != Tuning::Kind::Equal) return -1;
+    if (t.kind == Tuning::Kind::TwelveTet) return -1;
     for (int i = 0; i < numBuiltinTunings; ++i)
         if (t.hash == builtinTunings[i].hash) return i;
     return -1;
@@ -224,6 +258,28 @@ inline SimpleRatio simpleRatioNear(double cents, double tolCents)
     return best;
 }
 
+// The ratio an interval is exactly, as a scale built from ratios has them (16/15,
+// 729/512), however complex: the continued-fraction convergent, terms up to 4096,
+// that matches to a millionth of a cent. Stored ratios come back from cents that
+// closely; an equal step, being irrational, does not.
+inline SimpleRatio exactRatio(double cents)
+{
+    const double x = std::exp2(cents / 1200.0);
+    long long p0 = 1, q0 = 0, p1 = (long long)std::floor(x), q1 = 1;
+    double    f  = x - std::floor(x);
+    for (int i = 0; i < 24; ++i) {
+        if (p1 > 4096 || q1 > 4096) break;
+        if (std::fabs(ratioCents((int)p1, (int)q1) - cents) < 1e-6) return {(int)p1, (int)q1};
+        if (f < 1e-12) break;
+        const double    inv = 1.0 / f;
+        const long long a   = (long long)std::floor(inv);
+        f = inv - a;
+        const long long p2 = a * p1 + p0, q2 = a * q1 + q0;
+        p0 = p1; q0 = q1; p1 = p2; q1 = q2;
+    }
+    return {};
+}
+
 // How near a step must be to a simple ratio to be labelled with it. Wide enough
 // for the approximations each tuning is known by (31-EDO's fifth, 5.2 cents flat;
 // Bohlen-Pierce's 5/3 and 9/5, 6.5), not for 12-TET's thirds (14 cents out).
@@ -235,6 +291,8 @@ inline constexpr double kRatioMatchCents = 7.5;
 // which is then the root or one of its repeats. A tuning without such a period
 // (the Carlos scales) is taken within the octave above the root, the root being
 // where the base octave pins it. The root itself and its repeats have none.
+// A scale built from ratios (a just scale, most .scl files) shows the ratio a step
+// is exactly, however complex, before any simple one it is merely near.
 inline SimpleRatio tuningRootRatio(const Tuning& t, int rootPitch, int n)
 {
     const int    size   = tuningGroupSteps(t);
@@ -250,6 +308,8 @@ inline SimpleRatio tuningRootRatio(const Tuning& t, int rootPitch, int n)
         range = 1200.0;
     }
     if (interval < kRatioMatchCents || interval > range - kRatioMatchCents) return {};
+    if (t.kind == Tuning::Kind::Scale)
+        if (const SimpleRatio r = exactRatio(interval)) return r;
     return simpleRatioNear(interval, kRatioMatchCents);
 }
 

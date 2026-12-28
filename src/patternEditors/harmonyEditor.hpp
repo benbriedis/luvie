@@ -14,9 +14,11 @@
 class HarmonyEditor : public BasePatternEditor {
     static constexpr int labelsW      = 70;
     // A tuned pattern's labels add a column for the ratio each step makes with the
-    // root (HarmonyLabels::kRatioColW), and a little more room for names that carry
-    // their distance from a 12-TET note ("14  G#6-16c").
-    static constexpr int labelsTunedW = labelsW + 6 + HarmonyLabels::kRatioColW + HarmonyLabels::kRatioGap;
+    // root, as wide as its longest ratio needs, and a little more room for names
+    // that carry their distance from a 12-TET note ("14  G#6-16c").
+    int labelsTunedW() const {
+        return labelsW + 6 + harmonyLabels.ratioColW() + HarmonyLabels::kRatioGap;
+    }
 
     HarmonyLabels  harmonyLabels;
     HarmonyGrid harmonyGrid;
@@ -29,7 +31,7 @@ private:
 
     int  computeDefaultOffset(int patId) const;
 
-    int  labelsWidth()      const override { return tuning.isTwelveTet() ? labelsW : labelsTunedW; }
+    int  labelsWidth()      const override { return tuning.isTwelveTet() ? labelsW : labelsTunedW(); }
     int  totalRows()        const override { return harmonyLabels.getTotalTones(); }
     int  gridNumRows()      const override { return harmonyGrid.numRows; }
     int  gridNumCols()      const override { return harmonyGrid.numCols; }

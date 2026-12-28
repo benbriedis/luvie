@@ -160,6 +160,47 @@ void noteMatching()
     check(!signAt("Mixolydian", 2) && !signAt("Bebop", 2), "letters stay letters");
 }
 
+void justScales()
+{
+    printf("just intonation built-ins\n");
+    auto find = [](const char* hash) {
+        for (int i = 0; i < numBuiltinTunings; ++i)
+            if (std::string(builtinTunings[i].hash) == hash) return i;
+        return -1;
+    };
+    const char* hashes[] = {"jimaj", "ji5chr", "pyth12", "harm8"};
+    const int   sizes[]  = {7, 12, 12, 8};
+    bool ok = true;
+    for (int k = 0; k < 4; ++k) {
+        const int i = find(hashes[k]);
+        if (i < 0) { ok = false; continue; }
+        const Tuning t = tuningFromBuiltin(builtinTunings[i]);
+        if (t.kind != Tuning::Kind::Scale || t.groupSteps != sizes[k] ||
+            !near(tuningToneCents(t, sizes[k]), 1200.0) || builtinTuningIndex(t) != i ||
+            !tuningRepeatsAtOctave(t))
+            ok = false;
+    }
+    check(ok, "each is a scale of the right size, repeating at the octave, and is found again");
+    const Tuning maj = tuningFromBuiltin(builtinTunings[find("jimaj")]);
+    check(near(tuningToneCents(maj, 2), 1200.0 * std::log2(1.25)) &&
+          near(tuningTonePitch(maj, 0, 7 * 4 + 4), 69.0 + 12.0 * std::log2(1.5)),
+          "just major: a pure third, and a pure fifth above A4");
+    auto ratio = [](const Tuning& t, int n) {
+        const SimpleRatio r = tuningRootRatio(t, 0, n);
+        return std::to_string(r.p) + "/" + std::to_string(r.q);
+    };
+    const Tuning harm = tuningFromBuiltin(builtinTunings[find("harm8")]);
+    check(ratio(harm, 3) == "11/8" && ratio(harm, 6) == "7/4", "the harmonic series labels its 11/8 and 7/4");
+    const Tuning pyth = tuningFromBuiltin(builtinTunings[find("pyth12")]);
+    check(near(tuningToneCents(pyth, 4), 1200.0 * std::log2(81.0 / 64.0)), "Pythagorean's 81/64 third");
+    check(ratio(pyth, 4) == "81/64" && ratio(pyth, 6) == "729/512" && ratio(pyth, 11) == "243/128",
+          "a just scale shows its own ratios, however complex");
+    const Tuning chr = tuningFromBuiltin(builtinTunings[find("ji5chr")]);
+    check(ratio(chr, 1) == "16/15" && ratio(chr, 12 * 3 + 6) == "45/32", "16/15 and 45/32, in any octave");
+    check(!exactRatio(700.0) && !exactRatio(1200.0 / 19 * 6) && !exactRatio(77.965),
+          "equal steps are not taken for exact ratios");
+}
+
 void rootRatios()
 {
     printf("ratios to the root\n");
@@ -273,6 +314,17 @@ void roundTrip(const AppState& base)
     check(untouched, "other patterns stay 12-TET");
     check(!back.jackOutputs.empty() && back.jackOutputs[0].midi2, "a MIDI 2.0 port survives");
     check(back.jackOutputs.size() < 2 || !back.jackOutputs[1].midi2, "a MIDI 1.0 port stays one");
+
+    // A built-in just scale is a list of ratios, saved like an import.
+    int ji = -1;
+    for (int i = 0; i < numBuiltinTunings; ++i)
+        if (std::string(builtinTunings[i].hash) == "ji5chr") ji = i;
+    a->tuning = tuningFromBuiltin(builtinTunings[ji]);
+    AppState back2;
+    check(appStateFromJsonString(appStateToJsonString(st), back2), "the song reloads again");
+    const Pattern* a3 = findPattern(back2.timeline, 3);
+    check(a3 && a3->tuning == a->tuning && builtinTuningIndex(a3->tuning) == ji,
+          "a built-in just scale survives, and is still the built-in");
 }
 
 // The engine under a fake clock, capturing what it emits.
@@ -426,6 +478,7 @@ int main(int argc, char** argv)
     sclParsing();
     noteMatching();
     rootRatios();
+    justScales();
     umpEncoding();
     AppState base;
     if (argc < 2 || !loadFixture(argv[1], base)) {

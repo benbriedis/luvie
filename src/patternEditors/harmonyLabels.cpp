@@ -136,6 +136,15 @@ void HarmonyLabels::setParams(int root, std::string_view chordHash, bool sharp,
     chordSize  = t.isTwelveTet() ? chordDefs[chordIndex].size : tuningGroupSteps(t);
     useSharp   = sharp;
     totalTones = computeTotalTones();
+    // Room for the longest ratio, as 10pt Helvetica sets it: a figure is 5.6px, the
+    // slash 2.8. (Measured with fl_width this would need the display open.)
+    ratioColW_ = kRatioColW;
+    if (!tuning.isTwelveTet())
+        for (int n = 0; n < totalTones; ++n)
+            if (const SimpleRatio r = tuningRootRatio(tuning, rootPitch, n)) {
+                const int figures = (int)(std::to_string(r.p).size() + std::to_string(r.q).size());
+                ratioColW_ = std::max(ratioColW_, (int)std::ceil(figures * 5.6 + 2.8) + 3);
+            }
     redraw();
 }
 
@@ -265,7 +274,7 @@ void HarmonyLabels::draw() {
             }
         }
         std::string label = noteForRow(virtualPos);
-        const int   nameW = tuning.isTwelveTet() ? w() - 3 : w() - 3 - kRatioColW - kRatioGap;
+        const int   nameW = tuning.isTwelveTet() ? w() - 3 : w() - 3 - ratioColW_ - kRatioGap;
         fl_push_clip(x(), ry, nameW, rowHeight);
         accidentalText::draw(label.c_str(), x(), ry, nameW, rowHeight,
                              FL_ALIGN_RIGHT, FL_WHITE, font, fontSize);
@@ -275,8 +284,8 @@ void HarmonyLabels::draw() {
             if (!ratio.empty()) {
                 fl_font(font, fontSize);
                 fl_color(ratioCol);
-                fl_push_clip(x() + nameW + kRatioGap, ry, kRatioColW, rowHeight);
-                fl_draw(ratio.c_str(), x() + nameW + kRatioGap, ry, kRatioColW, rowHeight,
+                fl_push_clip(x() + nameW + kRatioGap, ry, ratioColW_, rowHeight);
+                fl_draw(ratio.c_str(), x() + nameW + kRatioGap, ry, ratioColW_, rowHeight,
                         FL_ALIGN_LEFT);
                 fl_pop_clip();
             }

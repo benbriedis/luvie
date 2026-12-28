@@ -54,14 +54,14 @@ void HarmonyEditor::setNoteParams(int root, std::string_view chordHash, bool sha
     int  newChordIndex = chordIndexForHash(chordHash);
     bool paramsChanged = (root != rootPitch) || (newChordIndex != chordIndex) || (t != tuning);
 
-    const bool widthChanged = t.isTwelveTet() != tuning.isTwelveTet();
+    const int oldLabelsW = labelsWidth();
     rootPitch  = root;
     chordIndex = newChordIndex;
     tuning     = t;
     harmonyLabels.setParams(root, chordHash, sharp, t);
     harmonyGrid.setChordSize(t.isTwelveTet() ? chordDefs[chordIndex].size : tuningGroupSteps(t));
     harmonyGrid.setTotalTones(harmonyLabels.getTotalTones());
-    if (widthChanged) relayout();   // the labels gain or lose the ratio column
+    if (labelsWidth() != oldLabelsW) relayout();   // the ratio column came, went or resized
 
     // This runs on every timeline change (via PatternPanel::onParamsChanged), so
     // only refocus the view when the harmony genuinely changed — otherwise adding
