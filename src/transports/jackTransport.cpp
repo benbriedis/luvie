@@ -29,8 +29,8 @@ JackTransport::~JackTransport()
 {
     if (client && jackAlive.load()) {
         jack_deactivate(client);
-        for (auto& [name, port] : midiPorts_)
-            jack_port_unregister(client, port);
+        for (auto& [name, out] : midiPorts_)
+            jack_port_unregister(client, out.port);
         jack_client_close(client);
     }
     attachRt(false);
@@ -177,10 +177,11 @@ void JackTransport::close()
 
 // ── Pending raw-MIDI queue (UI thread) ─────────────────────────────────────────
 
-void JackTransport::enqueue(const std::string& portName, const uint8_t* data, int len)
+void JackTransport::enqueue(const std::string& portName, const uint8_t* data, int len,
+                            int32_t pitch79)
 {
     if (!client || !midiEnabled || len < 1 || len > 3) return;
-    PendingMsg m{{}, {0, 0, 0}, len};
+    PendingMsg m{{}, {0, 0, 0}, len, pitch79};
     std::snprintf(m.portName, sizeof(m.portName), "%s", portName.c_str());
     for (int i = 0; i < len; i++) m.data[i] = data[i];
     std::lock_guard<std::mutex> lk(pendingMutex_);
@@ -262,8 +263,8 @@ int JackTransport::processCallback(jack_nframes_t nframes, void* arg)
 }
 
 // Index of a port's namedBufs entry; -1 if it has none this cycle.
-static int findBuf(const std::vector<std::pair<const std::string*, void*>>& bufs,
-                   const char* name)
+template <typename Bufs>
+static int findBuf(const Bufs& bufs, const char* name)
 {
     for (size_t i = 0; i < bufs.size(); i++)
         if (*bufs[i].first == name) return static_cast<int>(i);
@@ -281,10 +282,10 @@ int JackTransport::process(jack_nframes_t nframes)
     // points at the stable midiPorts_ key (no string copy); valid for this cycle.
     namedBufs.clear();
     if (midiEnabled && portsMutex.try_lock()) {
-        for (auto& [name, port] : midiPorts_) {
-            void* b = jack_port_get_buffer(port, nframes);
+        for (auto& [name, out] : midiPorts_) {
+            void* b = jack_port_get_buffer(out.port, nframes);
             jack_midi_clear_buffer(b);
-            namedBufs.push_back({&name, b});
+            namedBufs.push_back({&name, b, &out});
         }
         portsMutex.unlock();
     }
@@ -323,7 +324,7 @@ int JackTransport::process(jack_nframes_t nframes)
     if (!namedBufs.empty() && pendingMutex_.try_lock()) {
         for (const auto& pm : pendingMsgs_) {
             const int idx = findBuf(namedBufs, pm.portName);
-            if (idx >= 0) events.push(idx, 0, pm.data, pm.len);
+            if (idx >= 0) events.push(idx, 0, pm.data, pm.len, pm.pitch79);
         }
         pendingMsgs_.clear();
         pendingMutex_.unlock();
@@ -347,8 +348,21 @@ int JackTransport::process(jack_nframes_t nframes)
     // The driver leaves the events sorted by buffer and then frame. JACK drops any
     // event written out of frame order, so this single ordered pass is what merges
     // the pending / note-off / note-on / param writes.
-    for (const auto& e : events)
-        jack_midi_event_write(namedBufs[e.port].second, e.frame, e.data, e.len);
+    //
+    // A MIDI 2.0 port gets each message as a MIDI 2.0 packet instead, in native
+    // byte order, which is what a PipeWire UMP port carries. One packet per event.
+    for (const auto& e : events) {
+        NamedBuf& nb = namedBufs[e.port];
+        if (nb.out->midi2) {
+            ump::Packet pk;
+            if (nb.out->ump.translate(e.data, e.len, e.pitch79, pk))
+                jack_midi_event_write(nb.second, e.frame,
+                                      reinterpret_cast<const jack_midi_data_t*>(pk.w),
+                                      sizeof(pk.w));
+        } else {
+            jack_midi_event_write(nb.second, e.frame, e.data, e.len);
+        }
+    }
 
     posFrames.store(pos.frame + nframes);
     playing_.store(nowPlaying);
@@ -371,7 +385,7 @@ int JackTransport::resolvePort(const std::string& port)
 }
 
 void JackTransport::emitUnbuffered(const std::string& port, long offset,
-                                   const uint8_t* data, int len)
+                                   const uint8_t* data, int len, int32_t pitch79)
 {
     // Not one of our JACK ports: hand it to the scheduler, due when this frame is
     // heard — the cycle's start plus the offset, plus one period, which is when JACK
@@ -379,21 +393,29 @@ void JackTransport::emitUnbuffered(const std::string& port, long offset,
     if (!scheduler_) return;
     const int64_t dueNs = cycleStartNs +
         static_cast<int64_t>((offset + cycleFrames()) * 1e9 / sampleRate());
-    scheduler_->push(MidiScheduler::Producer::Jack, port.c_str(), dueNs, data, len);
+    scheduler_->push(MidiScheduler::Producer::Jack, port.c_str(), dueNs, data, len, pitch79);
 }
 
 // ── Port management (UI thread) ───────────────────────────────────────────────
 
-bool JackTransport::addMidiPort(const std::string& name) {
+// The port type PipeWire's JACK gives MIDI 2.0 ports. jack2 has no such type.
+static constexpr const char* kUmpPortType = "32 bit raw UMP";
+
+bool JackTransport::addMidiPort(const std::string& name, bool midi2) {
     if (!client || !midiEnabled || name.empty()) return false;
     jack_port_t* p = jack_port_register(client, name.c_str(),
-                                         JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput, 0);
+                                         midi2 ? kUmpPortType : JACK_DEFAULT_MIDI_TYPE,
+                                         JackPortIsOutput, 0);
     if (!p) {
-        fprintf(stderr, "JackTransport: could not register port '%s'\n", name.c_str());
+        fprintf(stderr, "JackTransport: could not register %sport '%s'\n",
+                midi2 ? "MIDI 2.0 (UMP) " : "", name.c_str());
         return false;
     }
     std::lock_guard<std::mutex> lk(portsMutex);
-    midiPorts_[name] = p;
+    OutPort& out = midiPorts_[name];
+    out.port  = p;
+    out.midi2 = midi2;
+    out.ump.reset();
     return true;
 }
 
@@ -454,7 +476,7 @@ bool JackTransport::removeMidiPort(const std::string& name) {
         std::lock_guard<std::mutex> lk(portsMutex);
         auto it = midiPorts_.find(name);
         if (it == midiPorts_.end()) return false;
-        p = it->second;
+        p = it->second.port;
         midiPorts_.erase(it);
     }
     jack_port_unregister(client, p);
@@ -466,13 +488,14 @@ bool JackTransport::renameMidiPort(const std::string& oldName, const std::string
     std::lock_guard<std::mutex> lk(portsMutex);
     auto it = midiPorts_.find(oldName);
     if (it == midiPorts_.end()) return false;
-    jack_port_t* p = it->second;
+    jack_port_t* p = it->second.port;
     if (jack_port_rename(client, p, newName.c_str()) != 0) {
         fprintf(stderr, "JackTransport: could not rename port '%s' -> '%s'\n",
                 oldName.c_str(), newName.c_str());
         return false;
     }
+    OutPort moved = std::move(it->second);
     midiPorts_.erase(it);
-    midiPorts_[newName] = p;
+    midiPorts_[newName] = std::move(moved);
     return true;
 }

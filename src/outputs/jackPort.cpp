@@ -5,10 +5,16 @@
 #include "jackTransport.hpp"
 #include <cstdint>
 
-JackPort::JackPort(JackTransport* jack, std::string name)
-    : Port(std::move(name)), jack_(jack)
+JackPort::JackPort(JackTransport* jack, std::string name, bool midi2)
+    : Port(std::move(name)), jack_(jack), midi2_(midi2)
 {
-    if (jack_) jack_->addMidiPort(name_);
+    reregister();
+}
+
+bool JackPort::reregister()
+{
+    registered_ = jack_ && jack_->addMidiPort(name_, midi2_);
+    return registered_;
 }
 
 JackPort::~JackPort()
@@ -56,6 +62,11 @@ void JackPort::pitchBend(int ch, int value14)
 void JackPort::programChange(int ch, int bankMsb, int bankLsb, int program)
 {
     if (jack_) jack_->sendProgramChange(name_, ch, bankMsb, bankLsb, program);
+}
+
+void JackPort::rawPitched(const uint8_t* msg, int len, int32_t pitch79)
+{
+    if (jack_ && len > 0) jack_->enqueue(name_, msg, len, midi2_ ? pitch79 : -1);
 }
 
 void JackPort::raw(const uint8_t* msg, int len)

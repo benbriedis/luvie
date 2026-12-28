@@ -4,7 +4,8 @@
 #include "cycleDriver.hpp"
 #include <algorithm>
 
-bool CycleEventBuffer::push(int port, uint32_t frame, const uint8_t* data, int len)
+bool CycleEventBuffer::push(int port, uint32_t frame, const uint8_t* data, int len,
+                            int32_t pitch79)
 {
     if (count >= cap) return false;
     Event& e = buf[count];
@@ -13,6 +14,7 @@ bool CycleEventBuffer::push(int port, uint32_t frame, const uint8_t* data, int l
     e.port  = static_cast<int16_t>(port);
     e.len   = static_cast<uint8_t>(len < 3 ? len : 3);
     for (int i = 0; i < e.len; i++) e.data[i] = data[i];
+    e.pitch79 = pitch79;
     count++;
     return true;
 }
@@ -50,7 +52,8 @@ void CycleDriver::runCycle(const ClockSample& c)
     events.sort();
 }
 
-void CycleDriver::emit(const std::string& port, double bar, const uint8_t* data, int len)
+void CycleDriver::emit(const std::string& port, double bar, const uint8_t* data, int len,
+                       int32_t pitch79)
 {
     // Frame within this window, honouring the active sub-segment's time base so an
     // event past a loop wrap lands past the seam rather than at frame 0. A note-off
@@ -65,9 +68,9 @@ void CycleDriver::emit(const std::string& port, double bar, const uint8_t* data,
 
     const int idx = resolvePort(port);
     if (idx < 0) {
-        emitUnbuffered(port, off, data, len);
+        emitUnbuffered(port, off, data, len, pitch79);
         return;
     }
-    if (!events.push(idx, static_cast<uint32_t>(off), data, len))
+    if (!events.push(idx, static_cast<uint32_t>(off), data, len, pitch79))
         RtStats::bump(stats.dropped);
 }

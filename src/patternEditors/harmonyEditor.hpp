@@ -8,6 +8,7 @@
 #include "harmonyGrid.hpp"
 #include "harmonyLabels.hpp"
 #include "noteContextPopup.hpp"
+#include "noteAuditioner.hpp"
 #include <vector>
 
 class HarmonyEditor : public BasePatternEditor {
@@ -20,6 +21,7 @@ public:
 private:
     int         rootPitch       = 0;
     int         chordIndex      = 0;   // resolved from the pattern's chord hash
+    Tuning      tuning;                // not 12-TET: rows are the tuning's steps
 
     int  computeDefaultOffset(int patId) const;
 
@@ -41,7 +43,14 @@ private:
     void labelsSetNumRows(int n)     override { harmonyLabels.setNumRows(n); }
     void labelsResize(int x, int y, int w, int h) override { harmonyLabels.resize(x, y, w, h); }
     void labelsSetOnRightClick(std::function<void()> fn) override { harmonyLabels.onRightClick = std::move(fn); }
-    void labelsSetOnRowClicked(std::function<void(int)> fn) override { harmonyLabels.onRowClicked = std::move(fn); }
+    void labelsSetOnRowClicked(std::function<void(int)> fn) override {
+        harmonyLabels.onRowClicked = std::move(fn);
+        // A tuned row is auditioned at its exact pitch, on a port that can send it.
+        harmonyLabels.onTunedRowClicked = [this](int midi, int32_t pitch79) {
+            if (auditioner && midi >= 0)
+                auditioner->play(currentInstrumentId(), midi, 100, 0.5f, pitch79);
+        };
+    }
     LiveNoteLights& labelsLiveNotes() override { return harmonyLabels.liveNotes; }
 
     void setGridPattern(int patId) override;
@@ -51,7 +60,8 @@ public:
                   int rowHeight, int colWidth, float snap, NoteContextPopup& popup);
     ~HarmonyEditor();
 
-    void setNoteParams(int rootPitch, std::string_view chordHash, bool useSharp);
+    void setNoteParams(int rootPitch, std::string_view chordHash, bool useSharp,
+                       const Tuning& tuning = {});
     int  numPatternBeats() const { return harmonyGrid.numCols; }
     void focusPattern() override;
     void setSnap(float s) override { harmonyGrid.setSnap(s); BasePatternEditor::setSnap(s); }

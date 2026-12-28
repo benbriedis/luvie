@@ -293,4 +293,14 @@ add_test(NAME sequencer_conformance
          COMMAND sequencer_conformance_test
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/songLoopTriplets.json)
 set_tests_properties(sequencer_conformance PROPERTIES TIMEOUT 120)
+
+# ---- Microtonal / MIDI 2.0 test -----------------------------------------------
+# Headless checks of tunings, the .scl parser, the UMP encoder, saving a tuning,
+# and the engine's exact-pitch output to a MIDI 2.0 port. Runs instantly.
+add_executable(microtonal_test tests/microtonalTest.cpp)
+target_link_libraries(microtonal_test PRIVATE luvie_core)
+add_test(NAME microtonal
+         COMMAND microtonal_test
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/songLoopTriplets.json)
+set_tests_properties(microtonal PROPERTIES TIMEOUT 30)
 set_tests_properties(smoke PROPERTIES TIMEOUT 120)

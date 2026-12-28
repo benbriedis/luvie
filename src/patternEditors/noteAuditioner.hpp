@@ -36,8 +36,10 @@ public:
     using MidiSink = std::function<void(const std::string&, const uint8_t*, int)>;
     void setMidiSink(MidiSink s) { midiSink = std::move(s); }
 
-    // Note-on to the instrument's port now; note-off after `seconds`.
-    void play(int instrumentId, int midi, int velocity, float seconds);
+    // Note-on to the instrument's port now; note-off after `seconds`. pitch79, if
+    // given, is the note's exact pitch (Pitch 7.9), which a MIDI 2.0 port sends
+    // with it; every other port just plays `midi`.
+    void play(int instrumentId, int midi, int velocity, float seconds, int32_t pitch79 = -1);
 
     // Held notes, for MIDI input: the length is the player's, not a timeout's, so
     // these come in pairs rather than as one timed play(). A noteOn without its
@@ -62,7 +64,8 @@ private:
                      int instrumentId = -1; };
     static void offCb(void* data);
     void        sendOff(const Pending* p);
-    void        sendNote(const std::string& portName, int ch, int midi, int velocity, bool on);
+    void        sendNote(const std::string& portName, int ch, int midi, int velocity, bool on,
+                         int32_t pitch79 = -1);
 
     PortRegistry*                      portReg = nullptr;
     std::function<MidiInstrRoute(int)> instrRoute;

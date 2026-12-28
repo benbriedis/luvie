@@ -10,7 +10,11 @@
 #include "luvieDebug.hpp"
 #include "timeSigSection.hpp"   // the Loop Editor's; its constructor lives here
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <FL/Fl.H>
+#include <FL/fl_ask.H>
+#include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_draw.H>
 #include <FL/Fl_Window.H>
 #include <algorithm>
@@ -71,12 +75,15 @@ KeySection::KeySection(int x, int y, int h)
     : Fl_Flex(x, y, kWidth, h, Fl_Flex::HORIZONTAL),
       baseLabel   (0, 0, kLabelW,  h, "Base"),
       sharpFlatBtn(0, 0, kBtnW,    h),
-      rootChoice  (0, 0, kChoiceW, h)
+      rootChoice  (0, 0, kChoiceW, h),
+      octaveChoice(0, 0, kOctaveW, h)
 {
     gap(kGap);
     fixed(&baseLabel,    kLabelW);
     fixed(&sharpFlatBtn, kBtnW);
     fixed(&rootChoice,   kChoiceW);
+    fixed(&octaveChoice, kOctaveW);
+    octaveChoice.hide();
     end();
 }
 
@@ -151,6 +158,15 @@ HarmonyControls::HarmonyControls(int x, int y, int h)
     fixed(&keySec,   KeySection::kWidth);
     fixed(&chordSec, ChordSection::kWidth);
     end();
+}
+
+bool HarmonyControls::showOctave(bool show)
+{
+    if ((bool)keySec.octaveChoice.visible() == show) return false;
+    if (show) keySec.octaveChoice.show(); else keySec.octaveChoice.hide();
+    fixed(&keySec, keySec.width());
+    size(width(), h());
+    return true;
 }
 
 void HarmonyControls::draw()
@@ -287,7 +303,7 @@ std::vector<PanelRow> PatternPanel::buildLayout(int availW)
         {&outChoice,   outChoiceW},
     };
     const std::vector<PanelItem> coloured = {
-        {&harmonyControls, HarmonyControls::kWidth},
+        {&harmonyControls, harmonyControls.width()},
         {&timeControls,    TimeControls::kWidth},
     };
     const PanelItem rapid{&rapidBtn, rapidBtnW};
@@ -372,6 +388,15 @@ void PatternPanel::initHarmonyControls()
         auto* self = static_cast<PatternPanel*>(d);
         self->commitHarmony();
     };
+    for (int o = kMinBaseOctave; o <= kMaxBaseOctave; ++o)
+        ks.octaveChoice.add(std::to_string(o).c_str());
+    ks.octaveChoice.value(4 - kMinBaseOctave);
+    ks.octaveChoice.color(HarmonyControls::kBg);
+    ks.octaveChoice.setBorderColor(panelCtrlBorder);
+    ks.octaveChoice.tooltip("The octave the base note sits in. This tuning does not "
+                            "repeat at the octave, so the base note is the one place "
+                            "it meets the 12-note scale exactly");
+    ks.octaveChoice.callback(paramsCb, this);
     ks.rootChoice.color(HarmonyControls::kBg);
     ks.rootChoice.setBorderColor(panelCtrlBorder);
     ks.rootChoice.callback(paramsCb, this);
@@ -393,7 +418,9 @@ void PatternPanel::initHarmonyControls()
     populateChordChoice();
     cs.chordChoice.color(HarmonyControls::kBg);
     cs.chordChoice.setBorderColor(panelCtrlBorder);
-    cs.chordChoice.callback(paramsCb, this);
+    cs.chordChoice.callback([](Fl_Widget*, void* d) {
+        static_cast<PatternPanel*>(d)->chordChoicePicked();
+    }, this);
 }
 
 void PatternPanel::initZoomChoice()
@@ -646,32 +673,127 @@ void PatternPanel::populateChordChoice()
                                          : chordDefs[i].name;
         cc.add(path.c_str(), 0, nullptr, (void*)(intptr_t)i);
     }
+    // Tunings sit with the scales: each makes the rows every step of itself, the
+    // way Chromatic does for 12-TET.
+    if (showScale) {
+        // A name read from a .scl file is escaped the way chordDefs names are.
+        auto menuName = [](const std::string& n) {
+            std::string out;
+            for (char c : n) {
+                if (c == '/') out += "\\/";
+                else if (c == '&') out += "&&";
+                else out += c;
+            }
+            return out;
+        };
+        for (int i = 0; i < numBuiltinTunings; ++i)
+            cc.add((std::string("Microtonal/") + builtinTunings[i].name).c_str(), 0, nullptr,
+                   (void*)(kTuningItemBase + i));
+        if (!customTuning_.isTwelveTet())
+            cc.add(("Microtonal/" + menuName(customTuning_.name)).c_str(), 0, nullptr,
+                   (void*)kCustomTuningItem);
+        cc.add("Microtonal/Other EDO\u2026", 0, nullptr, (void*)kNewEdoItem);
+        cc.add("Microtonal/Import .scl\u2026", 0, nullptr, (void*)kImportSclItem);
+    }
     cc.styleItems();
     cc.value(firstChordItem(cc));
+    lastChordItem_ = cc.value();
     cc.redraw();
 }
 
-void PatternPanel::setParams(int root, std::string_view chordHash, bool sharp)
+// Select the menu item whose user_data is `data`; leaves the selection alone if
+// there is none.
+void PatternPanel::selectChordItem(intptr_t data)
+{
+    auto& cc = harmonyControls.chordSec.chordChoice;
+    for (int i = 0; i < cc.size(); ++i) {
+        const Fl_Menu_Item& it = cc.menu()[i];
+        if (it.label() && !(it.flags & FL_SUBMENU) && (intptr_t)it.user_data() == data) {
+            cc.value(i);
+            lastChordItem_ = i;
+            break;
+        }
+    }
+}
+
+// A pick from the chord/scale menu. The two items that ask for more (another EDO,
+// a .scl file) do so here; cancelling either puts the menu back as it was.
+void PatternPanel::chordChoicePicked()
+{
+    auto& cc = harmonyControls.chordSec.chordChoice;
+    const Fl_Menu_Item* m = cc.mvalue();
+    const intptr_t data = m ? (intptr_t)m->user_data() : 0;
+
+    auto restore = [&]() { cc.value(lastChordItem_); cc.redraw(); };
+
+    if (data == kNewEdoItem) {
+        const char* in = fl_input("Equal divisions of the octave (1-127):", "12");
+        const int n = in ? std::atoi(in) : 0;
+        if (n < 1 || n > 127) { restore(); return; }
+        customTuning_ = edoTuning(n);
+        populateChordChoice();
+        selectChordItem(kCustomTuningItem);
+    } else if (data == kImportSclItem) {
+        Fl_Native_File_Chooser fc;
+        fc.title("Import a Scala scale");
+        fc.type(Fl_Native_File_Chooser::BROWSE_FILE);
+        fc.filter("Scala scale\t*.scl");
+        if (fc.show() != 0 || !fc.filename()) { restore(); return; }
+        const std::string path = fc.filename();
+        std::ifstream f(path, std::ios::binary);
+        std::stringstream text;
+        text << f.rdbuf();
+        std::string base = path.substr(path.find_last_of("/\\") + 1);
+        if (base.size() > 4 && base.compare(base.size() - 4, 4, ".scl") == 0)
+            base.resize(base.size() - 4);
+        Tuning t;
+        std::string err;
+        if (!f || !parseScl(text.str(), base, t, err)) {
+            fl_alert("Could not read %s:\n%s", path.c_str(),
+                     err.empty() ? "the file could not be opened." : err.c_str());
+            restore();
+            return;
+        }
+        customTuning_ = std::move(t);
+        populateChordChoice();
+        selectChordItem(kCustomTuningItem);
+    } else {
+        lastChordItem_ = cc.value();
+    }
+    commitHarmony();
+}
+
+void PatternPanel::setParams(int root, std::string_view chordHash, bool sharp,
+                             const Tuning& tuning)
 {
     useSharp = sharp;
     harmonyControls.keySec.sharpFlatBtn.set(sharp);
     updateRootChoiceLabels(root);
 
     int chord = chordIndexForHash(chordHash);
-    showScale = chordDefs[chord].isScale;
+    // A tuned pattern is shown under Scale, where the tunings are.
+    showScale = !tuning.isTwelveTet() || chordDefs[chord].isScale;
     harmonyControls.chordSec.chordScaleBtn.set(!showScale);
+    const int builtin = builtinTuningIndex(tuning);
+    if (!tuning.isTwelveTet() && builtin < 0) customTuning_ = tuning;
     populateChordChoice();
-    // Select the menu item whose user_data carries this chordDefs index.
-    auto& cc = harmonyControls.chordSec.chordChoice;
-    for (int i = 0; i < cc.size(); ++i) {
-        const Fl_Menu_Item& it = cc.menu()[i];
-        if (it.label() && !(it.flags & FL_SUBMENU) &&
-            (int)(intptr_t)it.user_data() == chord) {
-            cc.value(i);
-            break;
-        }
-    }
+    // Select the menu item whose user_data carries this chordDefs index, or the
+    // pattern's tuning.
+    if (tuning.isTwelveTet())  selectChordItem(chord);
+    else if (builtin >= 0)     selectChordItem(kTuningItemBase + builtin);
+    else                       selectChordItem(kCustomTuningItem);
+    // An octave-repeating tuning has no octave of its own, so the choice keeps
+    // the last one picked, ready for the next tuning that needs one.
+    if (!tuningRepeatsAtOctave(tuning))
+        harmonyControls.keySec.octaveChoice.value(tuningBaseOctave(tuning) - kMinBaseOctave);
+    refreshOctaveChoice(tuning);
     redraw();
+}
+
+void PatternPanel::refreshOctaveChoice(const Tuning& t)
+{
+    if (harmonyControls.showOctave(!t.isTwelveTet() && !tuningRepeatsAtOctave(t)))
+        relayout();
 }
 
 void PatternPanel::setInstruments(ObservableInstrument* instr)
@@ -772,20 +894,9 @@ void PatternPanel::commitHarmony()
 {
     int patId = selectedPatternId();
     if (patId != 0 && pattern) {
-        // Capture the pattern's current chord before overwriting it: an interactive
-        // chord change to a different size must remap this pattern's notes to fit.
-        std::string oldHash;
-        for (const auto& p : pattern->get().patterns)
-            if (p.id == patId) { oldHash = p.chordHash; break; }
-        std::string newHash = chordHash();
-        // One chord change is one edit: batch so the remap that follows it is
-        // not a second notification, nor a second thing to undo.
-        ObservableSong::Batch batch(pattern->song());
-        pattern->setPatternHarmony(patId, rootPitch(), newHash, useSharp);
-        int oldSize = chordDefForHash(oldHash).size;
-        int newSize = chordDefForHash(newHash).size;
-        if (oldSize != newSize)
-            pattern->remapPatternNotes(patId, oldSize, newSize);
+        Tuning newTuning = tuning();
+        refreshOctaveChoice(newTuning);
+        pattern->changePatternHarmony(patId, rootPitch(), chordHash(), useSharp, std::move(newTuning));
     }
     if (onParamsChanged) onParamsChanged();
 }
@@ -796,7 +907,7 @@ void PatternPanel::refreshHarmony()
     int patId = selectedPatternId();
     for (const auto& p : pattern->get().patterns) {
         if (p.id != patId) continue;
-        setParams(p.rootPitch, p.chordHash, p.useSharp);
+        setParams(p.rootPitch, p.chordHash, p.useSharp, p.tuning);
         return;
     }
 }

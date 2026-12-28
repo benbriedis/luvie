@@ -187,7 +187,7 @@ static void decodeHarmonyNote(const Note& note, int chordSize, int& pitchGroup, 
     else            { pitchGroup = note.row / chordSize; degree = note.row % chordSize; }
 }
 
-void ObservablePattern::remapPatternNotes(int patId, int oldSize, int newSize)
+void ObservablePattern::remapPatternNotes(int patId, int oldSize, int newSize, int groupShift)
 {
     for (auto& pat : song_->data.patterns) {
         if (pat.id != patId) continue;
@@ -196,7 +196,7 @@ void ObservablePattern::remapPatternNotes(int patId, int oldSize, int newSize)
             if (note.bonus && note.bonusDegree < 0) continue;
             int pitchGroup, degree;
             decodeHarmonyNote(note, oldSize, pitchGroup, degree);
-            encodeHarmonyNote(note, pitchGroup, degree, newSize);
+            encodeHarmonyNote(note, std::max(0, pitchGroup + groupShift), degree, newSize);
         }
         break;
     }
@@ -362,6 +362,7 @@ int ObservablePattern::copyPattern(int srcPatId)
     copy.rootPitch = src->rootPitch;
     copy.chordHash = src->chordHash;
     copy.useSharp  = src->useSharp;
+    copy.tuning    = src->tuning;
     copy.divisions   = src->divisions;
     copy.snapEnabled = src->snapEnabled;
     copy.rowLabels   = src->rowLabels;
@@ -435,17 +436,39 @@ void ObservablePattern::setPatternLength(int patId, float lengthBeats)
     }
 }
 
-void ObservablePattern::setPatternHarmony(int patId, int root, std::string chordHash, bool sharp)
+void ObservablePattern::setPatternHarmony(int patId, int root, std::string chordHash, bool sharp,
+                                          Tuning tuning)
 {
     for (auto& p : song_->data.patterns) {
         if (p.id == patId) {
             p.rootPitch = root;
             p.chordHash = std::move(chordHash);
             p.useSharp  = sharp;
+            p.tuning    = std::move(tuning);
             song_->notify();
             return;
         }
     }
+}
+
+void ObservablePattern::changePatternHarmony(int patId, int root, std::string chordHash,
+                                             bool sharp, Tuning tuning)
+{
+    const Pattern* pat = song_->patternById(patId);
+    if (!pat) return;
+    // The size is the chord's, or a tuning's steps per group. A non-octave tuning
+    // numbers its groups from elsewhere, so its notes also move groups to stay in
+    // their octaves (tuningGroupShift).
+    const int oldSize  = patternHarmonySize(*pat);
+    const int oldShift = tuningGroupShift(pat->tuning);
+    const int newSize  = tuning.isTwelveTet() ? chordDefForHash(chordHash).size
+                                              : tuningGroupSteps(tuning);
+    const int groupShift = tuningGroupShift(tuning) - oldShift;
+    // Batched so the remap is not a second notification, nor a second undo.
+    ObservableSong::Batch batch(song_);
+    setPatternHarmony(patId, root, std::move(chordHash), sharp, std::move(tuning));
+    if (oldSize != newSize || groupShift != 0)
+        remapPatternNotes(patId, oldSize, newSize, groupShift);
 }
 
 void ObservablePattern::setPatternDivisions(int patId, int divisions)
@@ -653,7 +676,7 @@ SliceClip ObservablePattern::captureRange(int patId, float start, float end) con
 
     clip.type   = pat->type;
     clip.length = end - start;
-    const int chordSize = chordDefForHash(pat->chordHash).size;
+    const int chordSize = patternHarmonySize(*pat);
 
     if (isNoteType(pat->type)) {
         for (const Note& n : pat->notes) {
@@ -666,6 +689,9 @@ SliceClip ObservablePattern::captureRange(int patId, float start, float end) con
             else {
                 if (n.bonus && n.bonusDegree < 0) continue;
                 decodeHarmonyNote(n, chordSize, s.pitchGroup, s.degree);
+                // Held as the octave it sits in, so that it lands in the same one
+                // in a pattern of any tuning (see tuningGroupShift).
+                s.pitchGroup -= tuningGroupShift(pat->tuning);
             }
             clip.notes.push_back(s);
         }
@@ -732,7 +758,8 @@ bool ObservablePattern::rangeFits(int patId, const SliceClip& clip, float at) co
         if (b < -kSliceEps || b + n.length > pat->lengthBeats + kSliceEps) return false;
         if (pat->type == PatternType::PIANOROLL) {
             if (n.row < 0 || n.row > 127) return false;
-        } else if (n.pitchGroup < 0 || n.pitchGroup >= kMaxPitchGroups || n.degree < 0) {
+        } else if (std::max(0, n.pitchGroup + tuningGroupShift(pat->tuning)) >= kMaxPitchGroups ||
+                   n.degree < 0) {
             return false;
         }
     }
@@ -758,13 +785,14 @@ static void pasteRangeIn(const Timeline& tl, Pattern& pat, const SliceClip& clip
     clearRangeIn(pat, at, at + clip.length);
 
     if (isNoteType(pat.type)) {
-        const int chordSize = chordDefForHash(pat.chordHash).size;
+        const int chordSize = patternHarmonySize(pat);
         std::vector<Note> placed;
         placed.reserve(clip.notes.size());
         for (const SliceNote& s : clip.notes) {
             Note n{nextId++, s.row, at + s.dBeat, s.length, s.velocity};
             if (pat.type == PatternType::HARMONY)
-                encodeHarmonyNote(n, s.pitchGroup, s.degree, chordSize);
+                encodeHarmonyNote(n, std::max(0, s.pitchGroup + tuningGroupShift(pat.tuning)),
+                                  s.degree, chordSize);
             placed.push_back(n);
         }
         // A note carried whole past either edge can still reach a note outside

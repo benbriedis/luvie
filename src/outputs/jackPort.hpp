@@ -14,12 +14,16 @@ class JackTransport;
 // delivers here.
 class JackPort : public Port {
 public:
-    JackPort(JackTransport* jack, std::string name);
+    JackPort(JackTransport* jack, std::string name, bool midi2 = false);
     ~JackPort() override;
 
     void rename(const std::string& n) override;
 
     MidiBackend backend()       const override { return MidiBackend::Jack; }
+    bool        midi2()         const override { return midi2_; }
+    bool        ok()            const override { return registered_; }
+    // Register again on a fresh JACK client; returns whether that worked.
+    bool        reregister();
 
     void noteOn (int ch, int pitch, int vel) override;
     void noteOff(int ch, int pitch)          override;
@@ -27,7 +31,10 @@ public:
     void pitchBend(int ch, int value14)      override;
     void programChange(int ch, int bankMsb, int bankLsb, int program) override;
     void raw(const uint8_t* msg, int len)    override;
+    void rawPitched(const uint8_t* msg, int len, int32_t pitch79) override;
 
 private:
     JackTransport* jack_;
+    bool           midi2_      = false;
+    bool           registered_ = false;
 };

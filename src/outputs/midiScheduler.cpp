@@ -31,7 +31,7 @@ MidiScheduler::~MidiScheduler()
 }
 
 bool MidiScheduler::push(Producer from, const char* port, int64_t dueNs,
-                         const uint8_t* data, int len)
+                         const uint8_t* data, int len, int32_t pitch79)
 {
     if (len < 1 || len > 3) return false;
     Ring& r = rings_[static_cast<int>(from)];
@@ -43,6 +43,7 @@ bool MidiScheduler::push(Producer from, const char* port, int64_t dueNs,
     e.seq   = r.seq++;
     e.len   = static_cast<uint8_t>(len);
     std::memcpy(e.data, data, len);
+    e.pitch79 = pitch79;
     std::strncpy(e.port, port, kPortNameLen - 1);
     e.port[kPortNameLen - 1] = '\0';
 
@@ -88,7 +89,7 @@ void MidiScheduler::run()
         while (!heap_.empty() && heap_.front().dueNs <= now) {
             std::pop_heap(heap_.begin(), heap_.end(), Later{});
             const Event& e = heap_.back();
-            sink_(e.port, e.data, e.len);
+            sink_(e.port, e.data, e.len, e.pitch79);
             heap_.pop_back();
         }
 

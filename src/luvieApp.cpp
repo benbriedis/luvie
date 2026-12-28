@@ -1145,7 +1145,8 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     auto syncHarmonyLabels = [this]() {
         harmonyEd->setNoteParams(patternPanel->rootPitch(),
                                  patternPanel->chordHash(),
-                                 patternPanel->isSharp());
+                                 patternPanel->isSharp(),
+                                 patternPanel->tuning());
         if (onExtraParamsChanged) onExtraParamsChanged();
     };
     patternPanel->onParamsChanged = syncHarmonyLabels;

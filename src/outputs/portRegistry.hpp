@@ -37,9 +37,12 @@ public:
     Port* find(const std::string& name) const;
 
     // Send one raw message on the named port, if it still exists. Sender thread.
-    void  sendRaw(const char* name, const uint8_t* data, int len);
+    // pitch79: a note-on's exact pitch for a MIDI 2.0 port, or -1 (see Port::raw).
+    void  sendRaw(const char* name, const uint8_t* data, int len, int32_t pitch79 = -1);
     bool  anyJack() const;
     bool  anyNonJack() const;   // a Native or Debug port: sent by the MidiScheduler
+    // MIDI 2.0 ports the backend could not create (JACK up, but without UMP ports).
+    std::vector<std::string> failedPorts() const;
 
     // Applied to every DebugPort as it is created (render pitch → note name).
     std::function<std::string(int)> debugPitchName;

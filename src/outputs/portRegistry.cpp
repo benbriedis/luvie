@@ -25,7 +25,7 @@ std::unique_ptr<Port> PortRegistry::make(const JackOutput& o)
         case MidiBackend::Jack:
             break;
     }
-    return std::make_unique<JackPort>(jack_, o.portName);
+    return std::make_unique<JackPort>(jack_, o.portName, o.midi2);
 }
 
 void PortRegistry::reconcile(const std::vector<JackOutput>& ports)
@@ -34,20 +34,31 @@ void PortRegistry::reconcile(const std::vector<JackOutput>& ports)
     std::vector<std::unique_ptr<Port>> next;
     next.reserve(ports.size());
 
+    // Reuse an existing port with the same name, backend AND protocol. A Jack port
+    // keeps only those (MIDI 2.0 is Jack-only), so the others never mismatch on it.
     for (const auto& o : ports) {
-        // Reuse an existing port with the same name AND backend.
+        const bool midi2 = o.backend == MidiBackend::Jack && o.midi2;
         auto it = std::find_if(ports_.begin(), ports_.end(), [&](const std::unique_ptr<Port>& p) {
-            return p && p->name() == o.portName && p->backend() == o.backend;
+            return p && p->name() == o.portName && p->backend() == o.backend &&
+                   p->midi2() == midi2;
         });
         if (it != ports_.end()) {
             next.push_back(std::move(*it));
             ports_.erase(it);
         } else {
-            next.push_back(make(o));
+            next.push_back(nullptr);   // made below, once the old ones are gone
         }
     }
-    // Whatever is left in ports_ was removed or had its backend changed; destroying
-    // the unique_ptrs tears down the underlying JACK/ALSA resource.
+    // Whatever is left in ports_ was removed or had its backend or protocol changed.
+    // Destroying it tears down the underlying JACK/ALSA resource, and that must
+    // happen before its replacement registers under the same name.
+    ports_.clear();
+    for (size_t i = 0; i < next.size(); ++i)
+        if (!next[i]) {
+            JackOutput o = ports[i];
+            o.midi2 = o.backend == MidiBackend::Jack && o.midi2;
+            next[i] = make(o);
+        }
     ports_ = std::move(next);
 }
 
@@ -63,7 +74,7 @@ void PortRegistry::reregisterJack()
     std::lock_guard<std::mutex> lk(mutex_);
     for (auto& p : ports_)
         if (p && p->backend() == MidiBackend::Jack)
-            jack_->addMidiPort(p->name());
+            static_cast<JackPort*>(p.get())->reregister();
 }
 
 Port* PortRegistry::find(const std::string& name) const
@@ -73,11 +84,23 @@ Port* PortRegistry::find(const std::string& name) const
     return nullptr;
 }
 
-void PortRegistry::sendRaw(const char* name, const uint8_t* data, int len)
+void PortRegistry::sendRaw(const char* name, const uint8_t* data, int len, int32_t pitch79)
 {
     std::lock_guard<std::mutex> lk(mutex_);
     for (const auto& p : ports_)
-        if (p && p->name() == name) { p->raw(data, len); return; }
+        if (p && p->name() == name) {
+            if (pitch79 >= 0) p->rawPitched(data, len, pitch79);
+            else              p->raw(data, len);
+            return;
+        }
+}
+
+std::vector<std::string> PortRegistry::failedPorts() const
+{
+    std::vector<std::string> names;
+    for (const auto& p : ports_)
+        if (p && p->midi2() && !p->ok()) names.push_back(p->name());
+    return names;
 }
 
 bool PortRegistry::anyJack() const

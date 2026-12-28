@@ -39,8 +39,10 @@ public:
     static constexpr int kProducers = 2;
     static constexpr int kPortNameLen = 64;
 
-    // Called on the sender thread for each message as it falls due.
-    using Sink = std::function<void(const char* port, const uint8_t* data, int len)>;
+    // Called on the sender thread for each message as it falls due. pitch79 is a
+    // note-on's exact pitch for a MIDI 2.0 port (see Sequencer::emit), else -1.
+    using Sink = std::function<void(const char* port, const uint8_t* data, int len,
+                                    int32_t pitch79)>;
 
     explicit MidiScheduler(Sink sink);
     ~MidiScheduler();
@@ -49,7 +51,8 @@ public:
 
     // RT-safe. Queue a 1-3 byte message for `port`, to be sent at rtNowNs() == dueNs.
     // A full ring drops the message (false) rather than block.
-    bool push(Producer from, const char* port, int64_t dueNs, const uint8_t* data, int len);
+    bool push(Producer from, const char* port, int64_t dueNs, const uint8_t* data, int len,
+              int32_t pitch79 = -1);
 
     // Whether the sender thread got real-time priority (known once constructed).
     bool realtime() const { return realtime_; }
@@ -60,6 +63,7 @@ private:
         uint32_t seq;
         uint8_t  len;
         uint8_t  data[3];
+        int32_t  pitch79;
         char     port[kPortNameLen];
     };
 

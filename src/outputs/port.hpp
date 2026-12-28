@@ -27,6 +27,11 @@ public:
     virtual void rename(const std::string& n) { name_ = n; }
 
     virtual MidiBackend backend()       const = 0;
+    // Speaks MIDI 2.0 (a UMP port). Only Jack ports can, for now.
+    virtual bool        midi2()         const { return false; }
+    // False when the backend could not create the port (e.g. a MIDI 2.0 port on a
+    // JACK server that has no UMP ports). Messages to it go nowhere.
+    virtual bool        ok()            const { return true; }
 
     virtual void noteOn (int ch, int pitch, int vel) = 0;
     virtual void noteOff(int ch, int pitch)          = 0;
@@ -44,6 +49,11 @@ public:
     // The default decodes what the typed methods do cover and drops the rest, so a
     // port only overrides this if it can emit arbitrary bytes.
     virtual void raw(const uint8_t* msg, int len);
+
+    // A note-on that carries its exact pitch, as MIDI 2.0's Pitch 7.9 (fractional
+    // MIDI note x 512). Only a MIDI 2.0 port can send that; every other port plays
+    // the key in msg[1], which is the nearest one, so the default does just that.
+    virtual void rawPitched(const uint8_t* msg, int len, int32_t /*pitch79*/) { raw(msg, len); }
 
 protected:
     std::string name_;

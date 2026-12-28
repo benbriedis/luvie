@@ -142,10 +142,10 @@ void InternalTransport::run()
 }
 
 void InternalTransport::emitUnbuffered(const std::string& port, long offset,
-                                       const uint8_t* data, int len)
+                                       const uint8_t* data, int len, int32_t pitch79)
 {
     if (!sched_) return;
     const int64_t frame = cycleFrame() + offset;
     const int64_t dueNs = anchorNs_ + static_cast<int64_t>((frame - anchorFrame_) * 1e9 / kSampleRate);
-    sched_->push(MidiScheduler::Producer::Internal, port.c_str(), dueNs, data, len);
+    sched_->push(MidiScheduler::Producer::Internal, port.c_str(), dueNs, data, len, pitch79);
 }

@@ -1,0 +1,409 @@
+// SPDX-FileCopyrightText: Ben Briedis
+// SPDX-License-Identifier: Apache-2.0
+
+// Headless checks of microtonal harmony patterns and MIDI 2.0 output. No devices,
+// no window; runs instantly.
+//
+//   - Tuning maths: 12-TET matches rowToMidi, and the equal-step and .scl tunings
+//     give the pitches they should.
+//   - The .scl parser reads cents, ratios and integers, and rejects bad files.
+//   - The UMP encoder's packets match ones worked out by hand from the spec.
+//   - A pattern's tuning, and a port's MIDI 2.0 flag, survive a save and load.
+//   - The engine sends a tuned note's exact pitch to a MIDI 2.0 port, gives two
+//     notes that round to the same key different keys there, and leaves a MIDI 1.0
+//     port's output as it always was.
+//
+// Usage: microtonal_test <fixture.json>
+
+#include "cycleDriver.hpp"
+#include "harmonyLabels.hpp"
+#include "modern/accidentalText.hpp"
+#include "loopManager.hpp"
+#include "observablePattern.hpp"
+#include "observableSong.hpp"
+#include "timelineIO.hpp"
+#include "tuning.hpp"
+#include "ump.hpp"
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what)
+{
+    printf("  [%s] %s\n", ok ? "ok" : "FAIL", what);
+    if (!ok) failures++;
+}
+
+bool near(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+
+void tuningMaths()
+{
+    printf("tuning maths\n");
+    Tuning tet;   // 12-TET
+    bool same = true;
+    const int chromatic = chordIndexForHash("chrom1");
+    for (int root = 0; root < 12; ++root)
+        for (int n = 0; n < 60; ++n)
+            if (!near(tuningTonePitch(tet, root, n), rowToMidi(n, root, chromatic)))
+                same = false;
+    check(same, "12-TET pitches match the Chromatic scale's");
+
+    Tuning edo17 = tuningFromBuiltin(builtinTunings[0]);
+    check(edo17.groupSteps == 17, "17-EDO has 17 steps a group");
+    // Root A (index 0) sits on MIDI 21. Step 17 is one octave up.
+    check(near(tuningTonePitch(edo17, 0, 0), 21.0), "17-EDO step 0 is the root");
+    check(near(tuningTonePitch(edo17, 0, 17), 33.0), "17-EDO step 17 is an octave up");
+    check(near(tuningTonePitch(edo17, 0, 5), 21.0 + 5 * 12.0 / 17), "17-EDO step 5");
+
+    const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
+    check(near(tuningToneCents(bp, 13), 1901.9550008653874), "Bohlen-Pierce repeats at the tritave");
+    // Root A: some group of every tuning starts exactly on A4, tone 0 stays low but
+    // playable, and an octave tuning keeps its old anchor (group 4).
+    check(tuningAnchorGroup(edo17) == 4, "an octave tuning anchors on group 4");
+    for (int i = 0; i < numBuiltinTunings; ++i) {
+        const Tuning t = tuningFromBuiltin(builtinTunings[i]);
+        const double anchor = tuningTonePitch(t, 0, tuningAnchorGroup(t) * t.groupSteps);
+        const double low    = tuningTonePitch(t, 0, 0);
+        if (!near(anchor, 69.0) || low < 21.0 - 1e-9 || low > 69.0)
+            check(false, (std::string(t.name) + " sits on A4").c_str());
+    }
+    check(near(tuningTonePitch(bp, 0, tuningAnchorGroup(bp) * 13 + 13), 69.0 + 19.01955),
+          "the next Bohlen-Pierce group is a tritave above A4");
+    check(near(tuningTonePitch(bp, 3, tuningAnchorGroup(bp) * 13), 60.0), "root C sits on C4");
+    Tuning bp2 = bp;
+    bp2.baseOctave = 2;
+    check(near(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 45.0), "base octave 2 puts A on A2");
+    check(tuningTonePitch(bp2, 0, 0) >= 21.0 - 1e-9, "and tone 0 stays in range");
+    bp2.baseOctave = kMaxBaseOctave;
+    check(near(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 117.0), "the top base octave");
+    Tuning edo17b = edo17;
+    edo17b.baseOctave = 2;
+    bool same17 = true;
+    for (int n = 0; n < 120; ++n)
+        if (!near(tuningTonePitch(edo17b, 0, n), tuningTonePitch(edo17, 0, n))) same17 = false;
+    check(same17 && tuningRepeatsAtOctave(edo17) && !tuningRepeatsAtOctave(bp),
+          "an octave tuning ignores the base octave");
+
+    const Tuning edo7 = edoTuning(7);
+    check(edo7.groupSteps == 7 && near(edo7.stepCents, 1200.0 / 7) && edo7.hash == "edo:7",
+          "a custom 7-EDO");
+}
+
+void sclParsing()
+{
+    printf(".scl parsing\n");
+    const char* text =
+        "! meantone.scl\n"
+        "!\n"
+        "Test scale\n"
+        " 4\n"
+        "!\n"
+        " 193.157\n"
+        " 5/4\n"
+        " 3/2 fifth\n"
+        " 2\n";
+    Tuning t;
+    std::string err;
+    check(parseScl(text, "file", t, err), "a valid file parses");
+    check(t.kind == Tuning::Kind::Scale && t.name == "Test scale" && t.groupSteps == 4,
+          "it is named by its description and has four steps");
+    check(near(t.cents[0], 193.157), "a cents value");
+    check(near(t.cents[1], 1200.0 * std::log2(1.25)), "a ratio");
+    check(near(t.cents[2], 1200.0 * std::log2(1.5)), "a ratio with a label after it");
+    check(near(t.cents[3], 1200.0), "an integer is a ratio, its period");
+    check(near(tuningToneCents(t, 0), 0.0) && near(tuningToneCents(t, 4), 1200.0) &&
+          near(tuningToneCents(t, 6), 1200.0 + t.cents[1]), "steps repeat at the period");
+
+    check(!parseScl("desc\n3\n100.0\n", "f", t, err), "too few notes is refused");
+    check(!parseScl("desc\nx\n", "f", t, err), "a missing count is refused");
+    check(!parseScl("desc\n1\nabc\n", "f", t, err), "a bad pitch is refused");
+    check(!parseScl("desc\n1\n-100.0\n", "f", t, err), "a period below the root is refused");
+    check(parseScl("\n1\n2/1\n", "fallback", t, err) && t.name == "fallback",
+          "a blank description falls back to the file name");
+}
+
+void noteMatching()
+{
+    printf("Note names for tuning steps\n");
+    // Scientific pitch notation, as everywhere in Luvie: MIDI 60 reads C4.
+    check(tuningNoteMatch(60.0, true) == "C4", "an exact 12-TET note");
+    const int chrom = chordIndexForHash("chrom1");
+    check(noteName(0, 0, chrom, true) == "A0" && noteName(48, 3, chrom, true) == "C4" &&
+          noteName(48, 0, chrom, true) == "A4",
+          "12-TET harmony rows are named by the pitch they play (C4 = MIDI 60)");
+    check(rowToMidi(48, 3, chrom) == 60 && rowToMidi(48, 0, chrom) == 69, "and play it");
+    check(tuningNoteMatch(63.06, false) == "Eb4" && tuningNoteMatch(62.94, true) == "D#4",
+          "within 10 cents, spelt by the sharp/flat setting");
+    check(tuningNoteMatch(62.12, true).empty(), "12 cents off is no match (17-EDO's D)");
+    check(tuningNoteMatch(60.5, true) == "C+4" && tuningNoteMatch(61.5, true) == "C^4",
+          "with sharps, up from the natural below: half sharp, sharp and a half");
+    check(tuningNoteMatch(61.5, false) == "D~4" && tuningNoteMatch(60.5, false) == "D=4",
+          "with flats, down from the natural above: half flat, flat and a half");
+    check(tuningNoteMatch(64.45, true) == "E+4" && tuningNoteMatch(64.5, false) == "F~4",
+          "between E and F");
+    check(tuningNoteMatch(71.5, false) == "C~5" && tuningNoteMatch(70.5, true) == "A^4",
+          "the octave goes with the natural spelt");
+    check(tuningNoteMatch(60.3, true).empty(), "30 cents is neither");
+
+    using accidentalText::signAt;
+    check(signAt("C+4", 1) == kHalfSharpSvg && signAt("D~4", 1) == kHalfFlatSvg &&
+          signAt("C^4", 1) == kSesquiSharpSvg && signAt("D=4", 1) == kSesquiFlatSvg,
+          "the quarter-tone signs");
+    check(!signAt("+5", 0) && !signAt("x~y", 1), "only after a note letter");
+    check(!signAt("Mixolydian", 2) && !signAt("Bebop", 2), "letters stay letters");
+}
+
+void umpEncoding()
+{
+    printf("UMP encoding\n");
+    check(ump::scaleUp(0, 7, 16) == 0 && ump::scaleUp(64, 7, 16) == 0x8000 &&
+          ump::scaleUp(127, 7, 16) == 0xFFFF, "7 -> 16 bit min, centre and max");
+    check(ump::scaleUp(100, 7, 16) == 0xC924, "7 -> 16 bit above the centre");
+    check(ump::scaleUp(8192, 14, 32) == 0x80000000u && ump::scaleUp(16383, 14, 32) == 0xFFFFFFFFu,
+          "14 -> 32 bit centre and max");
+
+    const int32_t p79 = ump::pitch79(64.25);
+    check(p79 == 64 * 512 + 128, "Pitch 7.9 of 64.25");
+    ump::Packet on = ump::noteOn(2, 64, 100, p79);
+    check(on.w[0] == 0x40924003u && on.w[1] == (0xC9240000u | uint32_t(p79)),
+          "Note On with a Pitch 7.9 attribute");
+    ump::Packet plain = ump::noteOn(2, 64, 100);
+    check(plain.w[0] == 0x40924000u && plain.w[1] == 0xC9240000u, "Note On with no attribute");
+
+    ump::Translator tr;
+    ump::Packet pk;
+    const uint8_t off[3] = {0x92, 64, 0};
+    check(tr.translate(off, 3, -1, pk) && pk.w[0] == 0x40824000u, "velocity 0 is a Note Off");
+
+    const uint8_t bankMsb[3] = {0xB0, 0, 1}, bankLsb[3] = {0xB0, 32, 2}, prog[2] = {0xC0, 5};
+    check(!tr.translate(bankMsb, 3, -1, pk) && !tr.translate(bankLsb, 3, -1, pk),
+          "bank select is held");
+    check(tr.translate(prog, 2, -1, pk) && pk.w[0] == 0x40C00001u && pk.w[1] == 0x05000102u,
+          "and folded into the Program Change");
+
+    const uint8_t bend[3] = {0xE1, 0x00, 0x40};
+    check(tr.translate(bend, 3, -1, pk) && pk.w[0] == 0x40E10000u && pk.w[1] == 0x80000000u,
+          "pitch bend centre");
+    const uint8_t cc[3] = {0xB3, 74, 127};
+    check(tr.translate(cc, 3, -1, pk) && pk.w[0] == 0x40B34A00u && pk.w[1] == 0xFFFFFFFFu,
+          "a CC at full scale");
+
+    // RPN 0 (pitch bend sensitivity) = 48 semitones, as one Registered Controller.
+    const uint8_t r1[3] = {0xB0, 101, 0}, r2[3] = {0xB0, 100, 0}, d[3] = {0xB0, 6, 48};
+    tr.translate(r1, 3, -1, pk);
+    tr.translate(r2, 3, -1, pk);
+    check(tr.translate(d, 3, -1, pk) && pk.w[0] == 0x40200000u &&
+          pk.w[1] == ump::scaleUp(48 << 7, 14, 32), "an RPN becomes a Registered Controller");
+}
+
+bool loadFixture(const char* path, AppState& st)
+{
+    std::ifstream f(path);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return f && appStateFromJsonString(ss.str(), st);
+}
+
+Pattern* findPattern(Timeline& tl, int id)
+{
+    for (auto& p : tl.patterns) if (p.id == id) return &p;
+    return nullptr;
+}
+
+void roundTrip(const AppState& base)
+{
+    printf("save and load\n");
+    AppState st = base;
+    Pattern* a = findPattern(st.timeline, 3);
+    Pattern* b = findPattern(st.timeline, 26);
+    if (!a || !b) { check(false, "fixture has patterns 3 and 26"); return; }
+    a->tuning = tuningFromBuiltin(builtinTunings[0]);
+    std::string err;
+    parseScl("Test\n2\n300.0\n3/1\n", "f", b->tuning, err);
+    b->tuning.baseOctave = 2;   // a tritave scale, so the octave counts
+    st.jackOutputs[0].backend = MidiBackend::Jack;
+    st.jackOutputs[0].midi2   = true;
+
+    AppState back;
+    check(appStateFromJsonString(appStateToJsonString(st), back), "the song reloads");
+    const Pattern* a2 = findPattern(back.timeline, 3);
+    const Pattern* b2 = findPattern(back.timeline, 26);
+    check(a2 && a2->tuning == a->tuning, "an equal-step tuning survives");
+    check(b2 && b2->tuning == b->tuning, "an imported .scl tuning survives, in full");
+    bool untouched = true;
+    for (const auto& p : back.timeline.patterns)
+        if (p.id != 3 && p.id != 26 && !p.tuning.isTwelveTet()) untouched = false;
+    check(untouched, "other patterns stay 12-TET");
+    check(!back.jackOutputs.empty() && back.jackOutputs[0].midi2, "a MIDI 2.0 port survives");
+    check(back.jackOutputs.size() < 2 || !back.jackOutputs[1].midi2, "a MIDI 1.0 port stays one");
+}
+
+// The engine under a fake clock, capturing what it emits.
+struct Ev { int64_t frame; uint8_t d[3]; int32_t pitch79; };
+
+class TestDriver : public CycleDriver {
+public:
+    TestDriver() : CycleDriver(48000.0, 8192) {}
+    void attach() { attachRt(true); }
+    void cycle(int64_t frame, int n, bool rolling)
+    {
+        events.clear();
+        runCycle({frame, n, rolling, false});
+        for (const auto& e : events)
+            if (e.port == 0)
+                out.push_back({frame + e.frame, {e.data[0], e.data[1], e.data[2]}, e.pitch79});
+    }
+    std::vector<Ev> out;
+protected:
+    int resolvePort(const std::string& name) override { return name == "inst1" ? 0 : 1; }
+};
+
+// Render the fixture with pattern 3 replaced by a 17-EDO pair of notes on beat 0.
+// Steps 5 and 6 (353 and 424 cents above the root) both round to the key four
+// semitones up.
+std::vector<Ev> renderTuned(const AppState& base, bool midi2)
+{
+    AppState st = base;
+    for (auto& p : st.timeline.patterns) p.notes.clear(), p.drumNotes.clear(), p.paramLanes.clear();
+    Pattern* pat = findPattern(st.timeline, 3);
+    pat->tuning    = tuningFromBuiltin(builtinTunings[0]);
+    pat->rootPitch = 3;   // C
+    pat->notes.push_back({1000, 17 * 3 + 5, 0.0f, 2.0f, 0.8f});
+    pat->notes.push_back({1001, 17 * 3 + 6, 0.0f, 2.0f, 0.8f});
+
+    auto song = std::make_unique<ObservableSong>(120.0f, 4, 4);
+    LoopManager loopMgr;
+    TestDriver drv;
+    std::vector<Sequencer::InstrumentRouting> routings;
+    for (const auto& ci : st.jackInstruments)
+        routings.push_back({ci.id, ci.portName, ci.midiChannel,
+                            ci.programNumber, ci.bankMsb, ci.bankLsb,
+                            midi2 && ci.portName == "inst1"});
+    drv.setInstruments(routings);
+    drv.setTimeline(song.get());
+    drv.setLoopManager(&loopMgr);
+    song->loadTimeline(st.timeline);
+    drv.attach();
+    int64_t f = 0;
+    for (; f < 48000 * 12; f += 512) drv.cycle(f, 512, true);
+    drv.cycle(f, 512, false);
+    return drv.out;
+}
+
+// A pattern moved into a non-octave tuning keeps each note in its octave: the
+// root's octave goes to the group holding the root, its neighbours follow.
+void tuningConversion(const AppState& base)
+{
+    printf("converting between tunings\n");
+    AppState st = base;
+    Pattern* p0 = findPattern(st.timeline, 3);
+    if (!p0) { check(false, "fixture has pattern 3"); return; }
+    p0->rootPitch = 0;   // A
+    p0->chordHash = "chrom1";
+    p0->tuning    = {};
+    p0->notes.clear();
+    p0->notes.push_back({1000, 4 * 12 + 3, 0.0f, 1.0f, 0.8f});   // C5: octave 4, step 3
+    p0->notes.push_back({1001, 2 * 12 + 0, 1.0f, 1.0f, 0.8f});   // A2: octave 2, step 0
+    p0->notes.push_back({1002, 1 * 12 + 0, 2.0f, 1.0f, 0.8f});   // A1: octave 1, step 0
+
+    ObservableSong song(120.0f, 4, 4);
+    song.loadTimeline(st.timeline);
+    ObservablePattern obs(&song);
+    auto pat   = [&]() -> const Pattern& { return *song.patternById(3); };
+    auto pitch = [&](int i) { return patternNotePitch(pat(), pat().notes[i], chordIndexForHash("chrom1")); };
+    const int chromSteps = chordDefForHash("chrom1").size;
+
+    const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
+    obs.changePatternHarmony(3, 0, "chrom1", true, bp);
+    check(pat().notes[0].row == 2 * 13 + 3, "into Bohlen-Pierce: octave 4 goes to the root's group (2)");
+    check(near(pitch(0), 69.0 + 3 * 1901.9550008653874 / 1300.0), "and step 3 stays step 3 above A4");
+    check(pat().notes[1].row == 0 && pat().notes[2].row == 0,
+          "octave 2 goes two groups down; octave 1 has no group left and stops at the lowest");
+
+    obs.changePatternHarmony(3, 0, "chrom1", true, Tuning{});
+    check(pat().notes[0].row == 4 * chromSteps + 3 && pat().notes[1].row == 2 * chromSteps,
+          "and back again to the same notes");
+
+    const Tuning alpha = tuningFromBuiltin(builtinTunings[8]);
+    obs.changePatternHarmony(3, 0, "chrom1", true, alpha);
+    check(pat().notes[0].row == 4 * 15 + 3 && near(pitch(0), 69.0 + 3 * 0.77965),
+          "into Carlos alpha, whose root group is group 4 already");
+
+    Tuning bp6 = bp;
+    bp6.baseOctave = 6;
+    obs.changePatternHarmony(3, 0, "chrom1", true, bp);
+    obs.changePatternHarmony(3, 0, "chrom1", true, bp6);
+    check(pat().notes[0].row == 1 * 13 + 3,
+          "a new base octave keeps the note's octave number (6 + group 1 - root group 3 = 4)");
+    obs.changePatternHarmony(3, 0, "chrom1", true, Tuning{});
+    check(pat().notes[0].row == 4 * chromSteps + 3, "and 12-TET finds it in octave 4 again");
+}
+
+void engineOutput(const AppState& base)
+{
+    printf("engine output\n");
+    const double rootMidi0 = tuningRootMidi0(3);   // C
+    const double p5 = rootMidi0 + 3 * 12 + 5 * 12.0 / 17;
+    const double p6 = rootMidi0 + 3 * 12 + 6 * 12.0 / 17;
+
+    auto ons = [](const std::vector<Ev>& evs) {
+        std::vector<Ev> r;
+        for (const auto& e : evs)
+            if ((e.d[0] & 0xF0) == 0x90 && e.d[2] > 0) r.push_back(e);
+        return r;
+    };
+
+    const std::vector<Ev> m2 = renderTuned(base, true);
+    const std::vector<Ev> on2 = ons(m2);
+    check(on2.size() >= 2, "MIDI 2.0: both notes sound");
+    if (on2.size() >= 2) {
+        check(on2[0].frame == on2[1].frame, "MIDI 2.0: together");
+        check(on2[0].pitch79 == ump::pitch79(p5) && on2[1].pitch79 == ump::pitch79(p6),
+              "MIDI 2.0: each carries its exact pitch");
+        check(on2[0].d[1] == (int)std::lround(p5) && on2[1].d[1] != on2[0].d[1] &&
+              std::abs(on2[1].d[1] - on2[0].d[1]) == 1,
+              "MIDI 2.0: the second gets the nearest free key");
+        bool cut = false;
+        for (const auto& e : m2)
+            if ((e.d[0] & 0xF0) == 0x80 && e.frame <= on2[1].frame && e.d[1] == on2[0].d[1])
+                cut = true;
+        check(!cut, "MIDI 2.0: neither cuts the other off");
+        int offs = 0;
+        for (const auto& e : m2)
+            if ((e.d[0] & 0xF0) == 0x80 && (e.d[1] == on2[0].d[1] || e.d[1] == on2[1].d[1])) offs++;
+        check(offs >= 2, "MIDI 2.0: both are released on the keys they started on");
+    }
+
+    const std::vector<Ev> m1 = renderTuned(base, false);
+    const std::vector<Ev> on1 = ons(m1);
+    check(on1.size() >= 2 && on1[0].d[1] == on1[1].d[1], "MIDI 1.0: both play the nearest key");
+    check(on1.size() >= 2 && on1[0].pitch79 < 0 && on1[1].pitch79 < 0,
+          "MIDI 1.0: no exact pitch is sent");
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    tuningMaths();
+    sclParsing();
+    noteMatching();
+    umpEncoding();
+    AppState base;
+    if (argc < 2 || !loadFixture(argv[1], base)) {
+        printf("usage: microtonal_test <fixture.json>\n");
+        return 2;
+    }
+    roundTrip(base);
+    tuningConversion(base);
+    engineOutput(base);
+    printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures ? 1 : 0;
+}

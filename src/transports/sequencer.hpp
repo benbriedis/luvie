@@ -66,6 +66,10 @@ public:
         int         programNumber = -1;   // -1 = not set; 0-127 = MIDI program
         int         bankMsb       = -1;   // -1 = not set; 0-127 = CC#0 value
         int         bankLsb       = -1;   // -1 = not set; 0-127 = CC#32 value
+        // The port speaks MIDI 2.0 (a UMP port): notes may carry an exact pitch, and
+        // two notes that round to the same key are given different keys rather than
+        // one cutting the other off.
+        bool        midi2         = false;
     };
 
     void setTimeline(ObservableSong* tl);
@@ -172,7 +176,10 @@ protected:
     // (see buildSnapshot). See timeSettings::TempoSegment for what it holds and why
     // a linear tempo ramp needs no special case here.
     using TimeSegment = timeSettings::TempoSegment;
-    struct NoteSnap    { int midiPitch; float beat; float length; float velocity; };
+    // pitch79: the exact pitch as MIDI 2.0's Pitch 7.9 (fractional MIDI note x 512),
+    // or -1 when the note is a whole MIDI note. midiPitch is then the nearest key.
+    struct NoteSnap    { int midiPitch; float beat; float length; float velocity;
+                         int32_t pitch79 = -1; };
     struct InstanceSnap {
         float startBar;
         float length;
@@ -182,6 +189,7 @@ protected:
         bool  loop = false;      // loop-mode instance: anchor is phase only, plays forever
         std::string portName;    // routing key; meaning is backend-defined
         int   midiChannel = 0;   // 0-based MIDI channel
+        bool  midi2       = false;   // see InstrumentRouting::midi2
         std::vector<NoteSnap> notes;
     };
     struct TrackSnap { std::vector<InstanceSnap> instances; };
@@ -304,9 +312,11 @@ protected:
 
     // Backend output hook: emit one 1-3 byte MIDI message for `port` at bar
     // position `bar` within the current cycle. Called on the RT thread; must not
-    // allocate. The backend converts `bar` to its frame/time domain.
+    // allocate. The backend converts `bar` to its frame/time domain. A note-on may
+    // carry its exact pitch as Pitch 7.9 (pitch79 >= 0), for a MIDI 2.0 port to
+    // send; every other port ignores it and plays the key in data[1].
     virtual void emit(const std::string& port, double bar,
-                      const uint8_t* data, int len) = 0;
+                      const uint8_t* data, int len, int32_t pitch79 = -1) = 0;
 
 private:
     // What to emit before a sub-window's own events.
@@ -388,10 +398,11 @@ private:
 
     // ── RT-thread-only state ──────────────────────────────────────────────────
     struct ActiveNote {
-        int    midiPitch;
+        int    midiPitch;        // the key it was sent on
         int    channel;
         double offBar;           // bar position of the scheduled note-off
         char  portName[64];      // self-contained copy: a note can outlive its port
+        int32_t pitch79 = -1;    // its exact pitch, as NoteSnap::pitch79
     };
     std::vector<ActiveNote> activeNotes;
 

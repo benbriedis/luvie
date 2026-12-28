@@ -59,6 +59,7 @@ public:
         int16_t  port;
         uint8_t  len;
         uint8_t  data[3];
+        int32_t  pitch79;   // a note-on's exact pitch for a MIDI 2.0 port, or -1
     };
 
     explicit CycleEventBuffer(size_t capacity)
@@ -66,7 +67,7 @@ public:
 
     void clear() { count = 0; }
     // False if full; the event is dropped.
-    bool push(int port, uint32_t frame, const uint8_t* data, int len);
+    bool push(int port, uint32_t frame, const uint8_t* data, int len, int32_t pitch79 = -1);
     void sort();
 
     const Event* begin() const { return buf.get(); }
@@ -114,14 +115,15 @@ protected:
     // `offset` (already clamped into the window). RT thread; must not allocate.
     // The default drops it.
     virtual void emitUnbuffered(const std::string& /*port*/, long /*offset*/,
-                                const uint8_t* /*data*/, int /*len*/) {}
+                                const uint8_t* /*data*/, int /*len*/,
+                                int32_t /*pitch79*/) {}
 
     CycleEventBuffer events;
     RtStats          stats;
 
 private:
     void emit(const std::string& port, double bar,
-              const uint8_t* data, int len) final;
+              const uint8_t* data, int len, int32_t pitch79 = -1) final;
 
     double  sr          = 48000.0;
     int64_t curFrame    = 0;

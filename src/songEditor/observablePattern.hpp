@@ -52,7 +52,15 @@ public:
     // may be an ordinary row or a bonus one.
     void moveNoteToSlot(float newStart, const NoteRowSlot& slot);
     std::vector<Note> buildPatternNotes(int patternId) const;
-    void remapPatternNotes(int patId, int oldSize, int newSize);
+    // Re-encode a harmony pattern's notes for a new chord or tuning size, each
+    // note keeping its degree and moving `groupShift` pitch groups (see
+    // tuningGroupShift); a note that would go below the lowest group stops there.
+    void remapPatternNotes(int patId, int oldSize, int newSize, int groupShift = 0);
+    // An interactive harmony change, as one edit: setPatternHarmony, then the
+    // remap that keeps each note's degree and octave across a change of chord
+    // size or tuning. (setPatternHarmony alone never moves notes.)
+    void changePatternHarmony(int patId, int root, std::string chordHash, bool sharp,
+                              Tuning tuning);
 
     // Drum note CRUD
     int  addDrumNote(int patternId, int note, float beat, float velocity = 0.8f);
@@ -80,7 +88,9 @@ public:
     void setPatternTimeSig(int patId, int top, int bottom, timeSettings::BeatUnit beat,
                            int bars);
     void setPatternLength(int patId, float lengthBeats);
-    void setPatternHarmony(int patId, int root, std::string chordHash, bool sharp);
+    // A tuning other than 12-TET makes chordHash unused (see Pattern::tuning).
+    void setPatternHarmony(int patId, int root, std::string chordHash, bool sharp,
+                           Tuning tuning = {});
     void setPatternDivisions(int patId, int divisions);
     void setPatternSnapEnabled(int patId, bool enabled);
     void setPatternZoom(int patId, int zoomPct);

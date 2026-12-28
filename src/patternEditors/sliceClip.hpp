@@ -21,7 +21,7 @@
 // degree it has no room for becomes a bonus note, as a chord change does.
 struct SliceNote {
     int   row        = 0;    // pianoroll only
-    int   pitchGroup = 0;    // harmony only
+    int   pitchGroup = 0;    // harmony only: the octave's group, as in a 12-TET pattern
     int   degree     = 0;    // harmony only
     float dBeat      = 0.0f; // may be negative: a note overlapping the start is carried whole
     float length     = 0.0f;

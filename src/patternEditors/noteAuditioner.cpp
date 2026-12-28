@@ -10,7 +10,8 @@
 #include <algorithm>
 #include <cstdio>
 
-void NoteAuditioner::sendNote(const std::string& portName, int ch, int midi, int velocity, bool on)
+void NoteAuditioner::sendNote(const std::string& portName, int ch, int midi, int velocity, bool on,
+                              int32_t pitch79)
 {
     if (midiSink) {
         const uint8_t m[3] = { static_cast<uint8_t>((on ? 0x90 : 0x80) | (ch & 0x0F)),
@@ -22,8 +23,14 @@ void NoteAuditioner::sendNote(const std::string& portName, int ch, int midi, int
     if (!portReg || portName.empty()) return;
     Port* port = portReg->find(portName);
     if (!port) return;
-    if (on) port->noteOn(ch, midi, velocity);
-    else    port->noteOff(ch, midi);
+    if (on && pitch79 >= 0) {
+        const uint8_t m[3] = { static_cast<uint8_t>(0x90 | (ch & 0x0F)),
+                               static_cast<uint8_t>(midi & 0x7F),
+                               static_cast<uint8_t>(velocity & 0x7F) };
+        port->rawPitched(m, 3, pitch79);
+    }
+    else if (on) port->noteOn(ch, midi, velocity);
+    else         port->noteOff(ch, midi);
 }
 
 void NoteAuditioner::sendOff(const Pending* p)
@@ -45,7 +52,8 @@ NoteAuditioner::~NoteAuditioner()
     }
 }
 
-void NoteAuditioner::play(int instrumentId, int midi, int velocity, float seconds)
+void NoteAuditioner::play(int instrumentId, int midi, int velocity, float seconds,
+                          int32_t pitch79)
 {
     if (!instrRoute || midi < 0 || midi > 127) return;
     MidiInstrRoute r = instrRoute(instrumentId);
@@ -53,7 +61,7 @@ void NoteAuditioner::play(int instrumentId, int midi, int velocity, float second
 
     // Plugin mode has no local PortRegistry: sendNote hands it to the host.
     if (!midiSink && (!portReg || !portReg->find(r.portName))) return;
-    sendNote(r.portName, r.channel0, midi, velocity, true);
+    sendNote(r.portName, r.channel0, midi, velocity, true, pitch79);
 
     auto* p = new Pending{this, r.portName, r.channel0, midi};
     pending.push_back(p);

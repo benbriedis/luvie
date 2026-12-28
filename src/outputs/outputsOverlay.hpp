@@ -46,6 +46,7 @@ class OutputsOverlay : public OverlayWindow {
         int id;
         std::string portName;
         MidiBackend backend = MidiBackend::Jack;
+        bool        midi2   = false;   // a Jack port that speaks MIDI 2.0
     };
     struct RowWidgets {
         Fl_Input*     input         = nullptr;

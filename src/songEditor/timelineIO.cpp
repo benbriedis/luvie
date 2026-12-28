@@ -67,6 +67,44 @@ static DrumNote drumNoteFromJson(const json& j) {
 
 // ── Pattern ───────────────────────────────────────────────────────────────────
 
+// A tuned pattern writes its tuning in full, not just a hash, so a song plays the
+// same after a built-in is renamed or retuned, and an imported .scl travels with
+// the song rather than staying behind as a path. 12-TET writes nothing.
+static json tuningToJson(const Tuning& t) {
+    json j = {
+        {"kind",       (int)t.kind},
+        {"hash",       t.hash},
+        {"name",       t.name},
+        {"groupSteps", t.groupSteps},
+    };
+    if (t.kind == Tuning::Kind::Equal) j["stepCents"] = t.stepCents;
+    if (t.kind == Tuning::Kind::Scale) j["cents"]     = t.cents;
+    if (tuningBaseOctave(t) != 4)      j["baseOctave"] = tuningBaseOctave(t);
+    return j;
+}
+
+static Tuning tuningFromJson(const json& j) {
+    Tuning t;
+    const int kind = j.value("kind", 0);
+    if (kind == (int)Tuning::Kind::Equal) {
+        t.kind      = Tuning::Kind::Equal;
+        t.stepCents = j.value("stepCents", 100.0);
+        if (!(t.stepCents > 0.0)) return Tuning{};
+    } else if (kind == (int)Tuning::Kind::Scale) {
+        t.kind  = Tuning::Kind::Scale;
+        t.cents = j.value("cents", std::vector<double>{});
+        if (t.cents.empty() || !(t.cents.back() > 0.0)) return Tuning{};
+    } else {
+        return Tuning{};
+    }
+    t.hash       = j.value("hash", std::string{});
+    t.name       = j.value("name", std::string{});
+    t.groupSteps = std::max(1, j.value("groupSteps", 12));
+    if (t.kind == Tuning::Kind::Scale) t.groupSteps = (int)t.cents.size();
+    t.baseOctave = std::clamp(j.value("baseOctave", 4), kMinBaseOctave, kMaxBaseOctave);
+    return t;
+}
+
 static json patternToJson(const Pattern& p) {
     json jnotes = json::array();
     for (const auto& n : p.notes)     jnotes.push_back(noteToJson(n));
@@ -76,7 +114,7 @@ static json patternToJson(const Pattern& p) {
     for (int n : p.drumSolo) jdrumSolo.push_back(n);
     json jdrumMute = json::array();
     for (int n : p.drumMute) jdrumMute.push_back(n);
-    return {
+    json j = {
         {"id",           p.id},
         {"lengthBeats",  p.lengthBeats},
         {"type",         (int)p.type},
@@ -97,6 +135,8 @@ static json patternToJson(const Pattern& p) {
         {"zoomPct",      p.zoomPct},
         {"rowLabels",    (int)p.rowLabels},
     };
+    if (!p.tuning.isTwelveTet()) j["tuning"] = tuningToJson(p.tuning);
+    return j;
 }
 
 static Pattern patternFromJson(const json& j) {
@@ -115,6 +155,7 @@ static Pattern patternFromJson(const json& j) {
     p.divisions    = j.value("divisions",   0);
     p.snapEnabled  = j.value("snapEnabled", true);
     p.rowLabels    = (RowLabels)std::clamp(j.value("rowLabels", 0), 0, 2);
+    if (j.contains("tuning")) p.tuning = tuningFromJson(j.at("tuning"));
     // Zoom was once stored as an index into the panel's dropdown, which adding
     // x0.5 and x0.2 reordered. A song saved before that carries "zoom" instead,
     // so map its index back to the percentage it stood for.
@@ -396,8 +437,11 @@ static KeySplit keySplitFromString(const std::string& s) {
 
 std::string appStateToJsonString(const AppState& state) {
     json jconns = json::array();
-    for (const auto& c : state.jackOutputs)
-        jconns.push_back({{"portName", c.portName}, {"backend", backendToString(c.backend)}});
+    for (const auto& c : state.jackOutputs) {
+        json jc = {{"portName", c.portName}, {"backend", backendToString(c.backend)}};
+        if (c.midi2) jc["midi2"] = true;
+        jconns.push_back(jc);
+    }
     json jinstrs = json::array();
     for (const auto& c : state.jackInstruments) {
         json jmap;
@@ -570,7 +614,8 @@ bool appStateFromJsonString(const std::string& jsonStr, AppState& state) {
         state.timeline = timelineFromJson(j.at("timeline"));
     for (const auto& jc : j.value("jackOutputs", json::array()))
         state.jackOutputs.push_back({jc.value("portName", ""),
-                                     backendFromString(jc.value("backend", "jack"))});
+                                     backendFromString(jc.value("backend", "jack")),
+                                     jc.value("midi2", false)});
     for (const auto& ji : j.value("midiInputs", json::array())) {
         const std::string name = ji.value("name", "");
         if (!name.empty())

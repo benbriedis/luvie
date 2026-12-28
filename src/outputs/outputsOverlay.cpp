@@ -190,6 +190,26 @@ static void fillBackendChoice(ModernChoice* c, bool pluginMode)
     }
 }
 
+// A port row's dropdown is the backend list plus one more item, after them all:
+// a Jack port that speaks MIDI 2.0 (a PipeWire UMP port). Its index is past the
+// enum, so the row maps it with portTypeIndex()/portTypeFromIndex() below.
+static constexpr int kJackMidi2Item = 4;
+static_assert(kJackMidi2Item == static_cast<int>(MidiBackend::Plugin) + 1,
+              "the MIDI 2.0 item follows the last backend");
+
+static void fillPortTypeChoice(ModernChoice* c, bool pluginMode)
+{
+    fillBackendChoice(c, pluginMode);
+    c->add("Jack MIDI 2");
+    if (!backendSupported(MidiBackend::Jack, pluginMode))
+        c->mode(kJackMidi2Item, c->mode(kJackMidi2Item) | FL_MENU_INACTIVE);
+}
+
+static int portTypeIndex(MidiBackend b, bool midi2)
+{
+    return (b == MidiBackend::Jack && midi2) ? kJackMidi2Item : static_cast<int>(b);
+}
+
 // The MIDI input's type dropdown. Debug is absent (it is an output-only sink), so
 // unlike fillBackendChoice() above the item index is NOT the enum value — hence
 // inputBackendFromIndex/ToIndex rather than a cast. The greying rule is the same
@@ -418,7 +438,9 @@ void OutputsOverlay::setOutputs(const std::vector<std::string>& portNames) {
 void OutputsOverlay::setOutputs(const std::vector<JackOutput>& ports) {
     outputs_.clear();
     for (const auto& p : ports)
-        if (!p.portName.empty()) outputs_.push_back({nextPortId_++, p.portName, p.backend});
+        if (!p.portName.empty())
+            outputs_.push_back({nextPortId_++, p.portName, p.backend,
+                                p.backend == MidiBackend::Jack && p.midi2});
     if (outputs_.empty())
         addDefaultOutputs();
     rebuildRows();
@@ -455,7 +477,7 @@ std::vector<std::string> OutputsOverlay::getOutputs() const {
 std::vector<JackOutput> OutputsOverlay::getOutputsFull() const {
     std::vector<JackOutput> result;
     for (const auto& c : outputs_)
-        result.push_back({c.portName, c.backend});
+        result.push_back({c.portName, c.backend, c.midi2});
     return result;
 }
 
@@ -867,8 +889,10 @@ void OutputsOverlay::rebuildRows() {
         be->setBorderColor(borderCol());
         be->setArrowColor(subTextCol());
         be->setHoverColor(buttonBgCol());
-        fillBackendChoice(be, pluginMode_);
-        be->value(static_cast<int>(outputs_[i].backend));
+        fillPortTypeChoice(be, pluginMode_);
+        be->value(portTypeIndex(outputs_[i].backend, outputs_[i].midi2));
+        be->tooltip("Jack MIDI 2: a MIDI 2.0 port, which sends microtonal notes at\n"
+                    "their exact pitch. Needs PipeWire's JACK (pipewire-jack).");
         be->callback(backendChoiceCb, this);
 
         auto* del = new ModernButton(
@@ -1403,7 +1427,9 @@ void OutputsOverlay::backendChoiceCb(Fl_Widget* w, void* d) {
         if (w != self->rows_[i].backendChoice) continue;
         int idx = static_cast<Fl_Choice*>(w)->value();
         if (idx < 0) return;
-        self->outputs_[i].backend = static_cast<MidiBackend>(idx);
+        self->outputs_[i].midi2   = idx == kJackMidi2Item;
+        self->outputs_[i].backend = idx == kJackMidi2Item ? MidiBackend::Jack
+                                                          : static_cast<MidiBackend>(idx);
         // Switching to/from Plugin changes whether the name is the port's own or the
         // LV2 output's, so both the row and the instrument dropdowns are redrawn.
         self->rebuildRows();

@@ -154,7 +154,7 @@ Timeline drumSong()
 
 int main()
 {
-    MidiScheduler sched([](const char* port, const uint8_t* d, int len) {
+    MidiScheduler sched([](const char* port, const uint8_t* d, int len, int32_t) {
         if (std::string(port) != "out") return;
         {
             std::lock_guard<std::mutex> lk(gMutex);

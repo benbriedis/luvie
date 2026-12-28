@@ -7,12 +7,15 @@
 #include <FL/Fl_Widget.H>
 #include <FL/Fl.H>
 #include "liveNoteLights.hpp"
+#include "tuning.hpp"
 #include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 std::string noteName(int n, int rootPitch, int chordIndex, bool useSharp);
+// The 12-TET note or quarter tone a fractional label pitch matches, or "".
+std::string tuningNoteMatch(double pitch, bool useSharp);
 
 class HarmonyLabels : public Fl_Widget {
     int              numRows;
@@ -26,10 +29,14 @@ class HarmonyLabels : public Fl_Widget {
     int              pitchGroupSize     = 3;    // chordSize + bonusDegrees.size()
     int              chordSize          = 3;
     int              flashVPos          = -1;   // virtual position briefly lit after a click
+    Tuning           tuning;                  // not 12-TET: rows are the tuning's steps
 
     int         computeTotalTones() const;
     std::string noteForRow(int virtualPos) const;
+    std::string toneName(int n) const;   // tone index -> label
+    double      tonePitch(int n) const;  // tone index -> fractional MIDI note
     int         midiForRow(int r) const;
+    double      pitchForRow(int r) const;   // fractional MIDI note; -1 if empty
     void        flash(int virtualPos);
     static void clearFlashCb(void* self);
     void        draw() override;
@@ -38,6 +45,9 @@ class HarmonyLabels : public Fl_Widget {
 public:
     std::function<void()>    onRightClick;
     std::function<void(int)> onRowClicked;   // visual row clicked → MIDI pitch
+    // As onRowClicked, for a tuned pattern's row: the nearest key and the exact
+    // pitch as Pitch 7.9. Used instead of onRowClicked when set and tuned.
+    std::function<void(int, int32_t)> onTunedRowClicked;
     // Notes arriving on the MIDI input, lit on every row that sounds that pitch.
     // A pitch outside the chord has no row, so it is heard but not shown.
     LiveNoteLights           liveNotes{this};
@@ -45,7 +55,8 @@ public:
     HarmonyLabels(int x, int y, int w, int numRows, int rowHeight);
     ~HarmonyLabels();
 
-    void setParams(int rootPitch, std::string_view chordHash, bool useSharp);
+    void setParams(int rootPitch, std::string_view chordHash, bool useSharp,
+                   const Tuning& tuning = {});
     void setRowOffset(int offset);
     void setNumRows(int n) { numRows = n; }
     void setBonusDegrees(const std::vector<int>& bd, int gs);

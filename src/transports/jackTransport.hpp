@@ -6,6 +6,7 @@
 
 #include "itransport.hpp"
 #include "cycleDriver.hpp"
+#include "ump.hpp"
 #include "midiBackend.hpp"   // kMaxMidiInputs
 #include <jack/jack.h>
 #include <jack/midiport.h>
@@ -71,11 +72,16 @@ public:
                            int bankMsb, int bankLsb, int program);
 
     // Queue a raw MIDI message (1-3 bytes) to the named port on the next RT cycle.
-    // Thread-safe; called from the UI thread (e.g. by JackPort).
-    void enqueue(const std::string& portName, const uint8_t* data, int len);
+    // Thread-safe; called from the UI thread (e.g. by JackPort). pitch79 as for
+    // Sequencer::emit: a note-on's exact pitch, sent only by a MIDI 2.0 port.
+    void enqueue(const std::string& portName, const uint8_t* data, int len,
+                 int32_t pitch79 = -1);
 
-    // MIDI port management — call from UI thread.
-    bool addMidiPort(const std::string& name);
+    // MIDI port management — call from UI thread. A MIDI 2.0 port is registered as
+    // a UMP port ("32 bit raw UMP"), which only PipeWire's JACK offers; jack2 refuses
+    // it and this returns false. Its MIDI is turned into MIDI 2.0 packets as it is
+    // written (see ump.hpp).
+    bool addMidiPort(const std::string& name, bool midi2 = false);
     bool removeMidiPort(const std::string& name);
     bool renameMidiPort(const std::string& oldName, const std::string& newName);
 
@@ -134,7 +140,7 @@ protected:
     // buffered and flushed in frame order; any other goes to the scheduler.
     int  resolvePort(const std::string& port) override;
     void emitUnbuffered(const std::string& port, long offset,
-                        const uint8_t* data, int len) override;
+                        const uint8_t* data, int len, int32_t pitch79) override;
     // The server shut the client down: no process callback will drain the queue.
     bool rtAlive() const override { return jackAlive.load(); }
 
@@ -143,13 +149,20 @@ private:
     jack_client_t* client      = nullptr;
     bool           midiEnabled = true;
 
+    // One registered output. The translator is RT-thread state (a MIDI 2.0 port's
+    // held bank select and RPN), kept here so it lives as long as the port.
+    struct OutPort {
+        jack_port_t*    port  = nullptr;
+        bool            midi2 = false;
+        ump::Translator ump;
+    };
     std::mutex                           portsMutex;
-    std::map<std::string, jack_port_t*>  midiPorts_;
+    std::map<std::string, OutPort>       midiPorts_;
     jack_port_t*                         midiInPorts_[kMaxMidiInputs] = {};   // by slot; guarded by portsMutex
     std::atomic<MidiInputManager*>       midiInSink_{nullptr};
 
     // Trivially destructible, so the RT thread's clear() frees nothing.
-    struct PendingMsg { char portName[64]; uint8_t data[3]; int len; };
+    struct PendingMsg { char portName[64]; uint8_t data[3]; int len; int32_t pitch79; };
     std::mutex              pendingMutex_;
     std::vector<PendingMsg> pendingMsgs_;
 
@@ -169,7 +182,11 @@ private:
 
     // Per-cycle context for the CycleDriver hooks: the port buffers, indexed by
     // what resolvePort() returns, and when the cycle started.
-    using NamedBuf = std::pair<const std::string*, void*>;
+    struct NamedBuf {
+        const std::string* first;    // the port's name (the stable midiPorts_ key)
+        void*              second;   // its JACK buffer this cycle
+        OutPort*           out;
+    };
     std::vector<NamedBuf> namedBufs;
     int64_t               cycleStartNs  = 0;   // rtNowNs() at the top of process()
 

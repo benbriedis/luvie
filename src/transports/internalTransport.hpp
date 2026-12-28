@@ -85,7 +85,7 @@ protected:
     // change lands (and the owner is not left waiting for room in the queue).
     void wakeRt() override { kick(); }
     void emitUnbuffered(const std::string& port, long offset,
-                        const uint8_t* data, int len) override;
+                        const uint8_t* data, int len, int32_t pitch79) override;
 
 private:
     void run();

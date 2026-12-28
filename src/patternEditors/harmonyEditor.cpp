@@ -48,15 +48,17 @@ HarmonyEditor::~HarmonyEditor() = default;
 // remapping on a chord-size change is an interactive edit handled in
 // PatternPanel::commitHarmony, so that merely *switching* to a pattern with a
 // different-size chord does not corrupt that pattern's stored notes.
-void HarmonyEditor::setNoteParams(int root, std::string_view chordHash, bool sharp)
+void HarmonyEditor::setNoteParams(int root, std::string_view chordHash, bool sharp,
+                                  const Tuning& t)
 {
     int  newChordIndex = chordIndexForHash(chordHash);
-    bool paramsChanged = (root != rootPitch) || (newChordIndex != chordIndex);
+    bool paramsChanged = (root != rootPitch) || (newChordIndex != chordIndex) || (t != tuning);
 
     rootPitch  = root;
     chordIndex = newChordIndex;
-    harmonyLabels.setParams(root, chordHash, sharp);
-    harmonyGrid.setChordSize(chordDefs[chordIndex].size);
+    tuning     = t;
+    harmonyLabels.setParams(root, chordHash, sharp, t);
+    harmonyGrid.setChordSize(t.isTwelveTet() ? chordDefs[chordIndex].size : tuningGroupSteps(t));
     harmonyGrid.setTotalTones(harmonyLabels.getTotalTones());
 
     // This runs on every timeline change (via PatternPanel::onParamsChanged), so
@@ -82,6 +84,8 @@ int HarmonyEditor::computeDefaultOffset(int patId) const
     int total        = harmonyLabels.getTotalTones();
 
     auto midiForTone = [&](int n) {
+        if (!tuning.isTwelveTet())
+            return (int)std::lround(tuningTonePitch(tuning, rootPitch, n));
         return rootMidi0 + chordToneOffset(chordDefs[chordIndex], n);
     };
 

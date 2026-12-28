@@ -471,6 +471,7 @@ bool Sequencer::buildSnapshot(Snapshot& newSnap)
             if (it != instrumentMap_.end()) {
                 is.portName    = it->second.portName;
                 is.midiChannel = it->second.midiChannel - 1;
+                is.midi2       = it->second.midi2;
             }
         }
         if (pat->type == PatternType::DRUM) {
@@ -484,9 +485,17 @@ bool Sequencer::buildSnapshot(Snapshot& newSnap)
             }
         } else {
             int chordIndex = chordIndexForHash(pat->chordHash);
-            for (const Note& note : pat->notes)
+            const bool tuned = pat->type == PatternType::HARMONY && !pat->tuning.isTwelveTet();
+            for (const Note& note : pat->notes) {
+                int32_t pitch79 = -1;
+                if (tuned) {
+                    const double pitch = patternNotePitch(*pat, note, chordIndex);
+                    pitch79 = static_cast<int32_t>(
+                        std::clamp(std::lround(pitch * 512.0), 0L, 65535L));
+                }
                 is.notes.push_back({patternNoteMidi(*pat, note, chordIndex),
-                                    note.beat, note.length, note.velocity});
+                                    note.beat, note.length, note.velocity, pitch79});
+            }
         }
     };
 
@@ -1078,29 +1087,50 @@ void Sequencer::fireNoteEvents(double prevBars, double curBars)
                     // triplet at 1/3 ends a hair after the next one at 2/3 starts, and
                     // when a buffer boundary falls between the two, the note-off can
                     // no longer be pulled back the one frame that orders them.
-                    for (auto it = activeNotes.begin(); it != activeNotes.end(); ++it) {
-                        if (it->midiPitch != note.midiPitch || it->channel != inst.midiChannel ||
-                            std::strcmp(it->portName, inst.portName.c_str()) != 0)
-                            continue;
+                    //
+                    // On a MIDI 2.0 port the key only names the note; its pitch rides
+                    // along. Two different microtonal pitches can round to one key, and
+                    // there the second takes the nearest free key instead, so both sound.
+                    auto findActive = [&](int key) {
+                        for (auto it = activeNotes.begin(); it != activeNotes.end(); ++it)
+                            if (it->midiPitch == key && it->channel == inst.midiChannel &&
+                                std::strcmp(it->portName, inst.portName.c_str()) == 0)
+                                return it;
+                        return activeNotes.end();
+                    };
+                    int key = note.midiPitch;
+                    auto same = findActive(key);
+                    if (same != activeNotes.end() && inst.midi2 && note.pitch79 >= 0 &&
+                        same->pitch79 != note.pitch79) {
+                        for (int d = 1; d < 128; ++d) {
+                            if (key + d <= 127 && findActive(key + d) == activeNotes.end()) {
+                                key += d; break;
+                            }
+                            if (key - d >= 0 && findActive(key - d) == activeNotes.end()) {
+                                key -= d; break;
+                            }
+                        }
+                        same = findActive(key);
+                    }
+                    if (same != activeNotes.end()) {
                         uint8_t offMsg[3] = {
-                            static_cast<uint8_t>(0x80 | (it->channel & 0x0F)),
-                            static_cast<uint8_t>(it->midiPitch), 0
+                            static_cast<uint8_t>(0x80 | (same->channel & 0x0F)),
+                            static_cast<uint8_t>(same->midiPitch), 0
                         };
                         emit(inst.portName, onBar, offMsg, 3);
-                        activeNotes.erase(it);
-                        break;
+                        activeNotes.erase(same);
                     }
                     uint8_t vel = static_cast<uint8_t>(
                         std::clamp(static_cast<int>(note.velocity * 127), 1, 127));
                     uint8_t onMsg[3] = {
                         static_cast<uint8_t>(0x90 | (inst.midiChannel & 0x0F)),
-                        static_cast<uint8_t>(note.midiPitch), vel
+                        static_cast<uint8_t>(key), vel
                     };
-                    emit(inst.portName, onBar, onMsg, 3);
+                    emit(inst.portName, onBar, onMsg, 3, inst.midi2 ? note.pitch79 : -1);
 
                     double offBar = inst.startBar
                                   + (firstFire + note.length - inst.startOffset) / inst.beatsPerBar;
-                    ActiveNote an{note.midiPitch, inst.midiChannel, offBar, {}};
+                    ActiveNote an{key, inst.midiChannel, offBar, {}, note.pitch79};
                     std::strncpy(an.portName, inst.portName.c_str(), sizeof(an.portName) - 1);
                     activeNotes.push_back(an);
                 });

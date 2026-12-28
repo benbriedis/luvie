@@ -176,8 +176,9 @@ static int luvieMain(int argc, char **argv) {
     // Delivers the engines' timestamped MIDI to every port without a JACK buffer of
     // its own (Native/Debug always; Jack ports too under the Internal clock). After
     // portReg, which its sender thread sends through, so it is destroyed first.
-    MidiScheduler   midiSched([&portReg](const char* port, const uint8_t* data, int len) {
-        portReg.sendRaw(port, data, len);
+    MidiScheduler   midiSched([&portReg](const char* port, const uint8_t* data, int len,
+                                         int32_t pitch79) {
+        portReg.sendRaw(port, data, len, pitch79);
     });
     // The Internal clock: the same Sequencer engine as JACK's, on its own RT thread.
     // It observes the timeline as jackTransport does, so an edit rebuilds a snapshot
@@ -327,6 +328,12 @@ static int luvieMain(int argc, char **argv) {
                 alerts.push_back(std::move(line));
         if (rtRefused && (router.active() != &jackTransport || portReg.anyNonJack()))
             alerts.push_back(rtAlert);
+        // JACK is up but would not make a MIDI 2.0 port: it has no UMP ports, which
+        // only PipeWire's JACK offers (jack2 does not).
+        if (!jackDown)
+            for (const auto& name : portReg.failedPorts())
+                alerts.push_back("MIDI 2.0 port \"" + name +
+                                 "\" could not be created: it needs PipeWire's JACK (pipewire-jack)");
         app.bottomPane->setAlerts(alerts);
     };
 
@@ -371,9 +378,14 @@ static int luvieMain(int argc, char **argv) {
     app.onInstrumentsChanged = [&]() {
         if (!connOverlay) return;
         std::vector<Sequencer::InstrumentRouting> routings;
-        for (const auto& ci : connOverlay->getInstruments())
+        const auto outputs = connOverlay->getOutputsFull();
+        for (const auto& ci : connOverlay->getInstruments()) {
+            bool midi2 = false;
+            for (const auto& o : outputs)
+                if (o.portName == ci.portName) { midi2 = o.backend == MidiBackend::Jack && o.midi2; break; }
             routings.push_back({ci.id, ci.portName, ci.midiChannel,
-                                ci.programNumber, ci.bankMsb, ci.bankLsb});
+                                ci.programNumber, ci.bankMsb, ci.bankLsb, midi2});
+        }
         internalTransport.setInstruments(routings);
         if (jackUp) jackTransport.setInstruments(routings);
     };
@@ -381,7 +393,11 @@ static int luvieMain(int argc, char **argv) {
     if (connOverlay) {
         connOverlay->onPortAdded         = [&](const std::string&) { syncPorts(); };
         connOverlay->onPortRemoved       = [&](const std::string&) { syncPorts(); };
-        connOverlay->onPortBackendChanged = [&]() { syncPorts(); };
+        connOverlay->onPortBackendChanged = [&]() {
+            syncPorts();
+            // A port's protocol decides how its instruments' notes are sent.
+            if (app.onInstrumentsChanged) app.onInstrumentsChanged();
+        };
         connOverlay->onMidiInputsChanged  = [&]() { syncMidiInput(); };
         connOverlay->onMidiInputRenamed   = [&](const std::string& oldName,
                                                 const std::string& newName) {

@@ -25,6 +25,7 @@
 #include "modern/modernValueInput.hpp"
 #include "panelStyle.hpp"
 #include "chords.hpp"
+#include "tuning.hpp"
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -42,11 +43,17 @@ struct KeySection : Fl_Flex {
     static constexpr int kLabelW  = 40;
     static constexpr int kBtnW    = 26;
     static constexpr int kChoiceW = 52;
+    static constexpr int kOctaveW = 40;
     static constexpr int kWidth   = kLabelW + kGap + kBtnW + kGap + kChoiceW;
     Fl_Box           baseLabel;
     SharpFlatButton  sharpFlatBtn;
     AccidentalChoice rootChoice;
+    // The root's octave, for a tuning that does not repeat at the octave (where it
+    // moves every pitch); hidden for any other, where it would change nothing.
+    ModernChoice     octaveChoice;
     KeySection(int x, int y, int h);
+    // kWidth, plus the octave choice when it is shown.
+    int width() const { return kWidth + (octaveChoice.visible() ? kGap + kOctaveW : 0); }
 };
 
 struct ChordSection : Fl_Flex {
@@ -134,6 +141,11 @@ struct HarmonyControls : Fl_Flex {
     KeySection   keySec;
     ChordSection chordSec;
     HarmonyControls(int x, int y, int h);
+    // kWidth, plus whatever the key section has grown by.
+    int width() const { return kWidth - KeySection::kWidth + keySec.width(); }
+    // Show or hide the key section's octave choice, resizing to fit. True if that
+    // changed anything, in which case the panel needs laying out again.
+    bool showOctave(bool show);
     void draw() override;
     void resize(int x, int y, int w, int h) override;
 };
@@ -200,6 +212,10 @@ class PatternPanel : public ControlBar, public ITimelineObserver {
     std::string         originalLabel;
     bool                useSharp      = true;
     bool                showScale     = false;  // Chord/Scale toggle state
+    // The pattern's tuning when it is not a built-in (a custom EDO or an imported
+    // .scl), so the scale menu can offer it back. 12-TET when there is none.
+    Tuning              customTuning_;
+    int                 lastChordItem_ = 0;     // menu item before the current pick
     // Only the harmony bar folds; the drum and pianoroll bars carry less and
     // stay on one row whatever the width.
     bool                canFold       = true;
@@ -256,10 +272,13 @@ class PatternPanel : public ControlBar, public ITimelineObserver {
     void checkDuplicate();
     void updateRootChoiceLabels(int preserveIndex);
     void populateChordChoice();
+    void selectChordItem(intptr_t data);
+    void chordChoicePicked();
     void refreshOutChoice();
     void refreshTimeSig();
     void refreshBars();
     void refreshHarmony();
+    void refreshOctaveChoice(const Tuning& t);   // shown only where it moves pitches
     void refreshRootTooltip();
     void refreshDivisions();
     void refreshZoom();
@@ -299,18 +318,42 @@ public:
     void commitEdit();
 
     int  rootPitch() const { return harmonyControls.keySec.rootChoice.value(); }
+    // The scale menu's items carry a chordDefs index, or for a tuning one of these.
+    static constexpr intptr_t kTuningItemBase = 100000;   // + builtinTunings index
+    static constexpr intptr_t kCustomTuningItem = 200000; // customTuning_
+    static constexpr intptr_t kNewEdoItem       = 200001; // asks for N
+    static constexpr intptr_t kImportSclItem    = 200002; // asks for a file
+
     std::string chordHash() const {
         const Fl_Menu_Item* m = harmonyControls.chordSec.chordChoice.mvalue();
-        int idx = m ? (int)(intptr_t)m->user_data() : 0;
+        intptr_t idx = m ? (intptr_t)m->user_data() : 0;
+        // A tuned pattern keeps Chromatic as its scale, so going back to 12-TET
+        // finds its notes on the same steps.
+        if (idx >= kTuningItemBase) return chordDefForHash("chrom1").hash;
         return chordDefs[idx].hash;
     }
+    // The tuning the scale menu has picked, in the octave the octave choice has;
+    // 12-TET for a chord or a 12-TET scale.
+    Tuning tuning() const {
+        const Fl_Menu_Item* m = harmonyControls.chordSec.chordChoice.mvalue();
+        intptr_t idx = m ? (intptr_t)m->user_data() : 0;
+        Tuning t;
+        if (idx >= kTuningItemBase && idx < kTuningItemBase + numBuiltinTunings)
+            t = tuningFromBuiltin(builtinTunings[idx - kTuningItemBase]);
+        else if (idx == kCustomTuningItem)
+            t = customTuning_;
+        t.baseOctave = tuningRepeatsAtOctave(t) ? 4 : baseOctave();
+        return t;
+    }
+    // The octave choice's octave, in scientific pitch notation (A4 is 440 Hz).
+    int baseOctave() const { return kMinBaseOctave + harmonyControls.keySec.octaveChoice.value(); }
     bool isSharp()   const { return useSharp; }
 
     // Show the arm states of the pattern on screen. The owner keeps them, per
     // pattern, and calls this whenever the pattern shown or its states change.
     void showArmState(bool record, bool grow) { showRecord(record); showGrow(grow); }
 
-    void setParams(int root, std::string_view chordHash, bool sharp);
+    void setParams(int root, std::string_view chordHash, bool sharp, const Tuning& tuning = {});
     void setInstruments(ObservableInstrument* instr);
 
     void setPattern(ObservablePattern* tl);
