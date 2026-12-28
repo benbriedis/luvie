@@ -181,7 +181,7 @@ FetchContent_Declare(libremidi
 # to .). Only declarations and macros are used, which LGPL-2.1 section 5 leaves free,
 # and no part of alsa-lib is shipped. Everything else (RtMidi) keeps the system's.
 # SOURCE_SUBDIR names a directory with no CMakeLists.txt, so this only downloads.
-if(LUVIE_NATIVE_UMP AND NOT APPLE)
+if(LUVIE_NATIVE_UMP AND UNIX AND NOT APPLE)
     FetchContent_Declare(alsa_hdrs
         URL      https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.15.tar.bz2
         URL_HASH SHA256=83770841585e766a60c99fd23f8c574c22643ae0cb1f2d20b793c3d84eb95a8d
@@ -251,7 +251,7 @@ if(LUVIE_NATIVE_UMP)
     set(BUILD_SHARED_LIBS OFF)
     FetchContent_MakeAvailable(libremidi)
     set(BUILD_SHARED_LIBS ${_luvie_saved_shared})
-    if(NOT APPLE)
+    if(UNIX AND NOT APPLE)
         FetchContent_MakeAvailable(alsa_hdrs)
         # BEFORE, so these come ahead of the system's own, which libremidi also adds.
         target_include_directories(libremidi SYSTEM BEFORE PUBLIC
