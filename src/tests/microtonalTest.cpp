@@ -511,11 +511,11 @@ void nativeUmpOutput()
     libremidi::observer_configuration oc;
     oc.track_virtual = true;   // by default only hardware ports are listed
 #if defined(__APPLE__)
-    using Backend = libremidi::coremidi_ump::backend;
+    namespace backend = libremidi::coremidi_ump;
 #else
-    using Backend = libremidi::alsa_seq_ump::backend;
+    namespace backend = libremidi::alsa_seq_ump;
 #endif
-    libremidi::observer obs{oc, Backend::midi_observer_configuration{}};
+    libremidi::observer obs{oc, backend::observer_configuration{}};
     const libremidi::input_port* src = nullptr;
     const auto ports = obs.get_input_ports();
     for (const auto& p : ports)
@@ -533,7 +533,7 @@ void nativeUmpOutput()
         got.push_back(u.data[1]);
         cv.notify_all();
     };
-    libremidi::midi_in in{conf, Backend::midi_in_configuration{}};
+    libremidi::midi_in in{conf, backend::input_configuration{}};
     check(in.open_port(*src) == stdx::error{}, "a listener connects to it");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
