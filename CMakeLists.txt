@@ -81,6 +81,10 @@ FetchContent_Declare(fltk
     # FLTK 1.5 is unreleased (dev/master), so there is no version tag — pin the
     # exact commit. Bump this SHA to move FLTK forward.
     GIT_TAG        89c116bf5f418e2b9821e4c83052735763a6bf20
+    # Upstream fixes this pin predates; drop each once the SHA moves past it.
+    PATCH_COMMAND  ${CMAKE_COMMAND}
+                   -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/fltk-menu-startup-crash.patch
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyPatch.cmake
     EXCLUDE_FROM_ALL
 )
 

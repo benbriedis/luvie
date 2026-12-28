@@ -1,0 +1,23 @@
+Backport of upstream FLTK commit 8d714acf3338 ("Fix a possible popup menu crash
+event", 2026-01-04), so Luvie keeps its FLTK pin and gets only this fix.
+
+Menu_Window::autoscroll() moves a menu that runs off the bottom of the screen,
+and the move calls Fl::check(). A pointer event handled there can leave the menu
+state at "no item, menu -1", which the code after STARTUP then indexes with:
+menu_window[-1], a segfault. Seen opening the Scale menu's last submenu near the
+bottom of a short screen.
+
+diff --git a/src/Fl_Menu.cxx b/src/Fl_Menu.cxx
+--- a/src/Fl_Menu.cxx
++++ b/src/Fl_Menu.cxx
+@@ -1506,6 +1506,10 @@ const Fl_Menu_Item* Fl_Menu_Item::pulldown(
+     pp.menu_window[pp.current_menu_ix]->autoscroll(pp.current_item_ix);
+ 
+   STARTUP:
++    if (pp.current_menu_ix < 0 || pp.current_menu_ix >= pp.num_menus) {
++      initial_item = 0; // turn off startup code
++      continue;
++    }
+     Menu_Window& cw = *pp.menu_window[pp.current_menu_ix];
+     const Fl_Menu_Item* m = pp.current_item;
+     if (!m || !m->selectable()) { // pointing at inactive item
