@@ -50,7 +50,7 @@ void check(bool ok, const char* what)
     if (!ok) failures++;
 }
 
-bool near(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+bool approx(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
 
 void tuningMaths()
 {
@@ -60,19 +60,19 @@ void tuningMaths()
     const int chromatic = chordIndexForHash("chrom1");
     for (int root = 0; root < 12; ++root)
         for (int n = 0; n < 60; ++n)
-            if (!near(tuningTonePitch(tet, root, n), rowToMidi(n, root, chromatic)))
+            if (!approx(tuningTonePitch(tet, root, n), rowToMidi(n, root, chromatic)))
                 same = false;
     check(same, "12-TET pitches match the Chromatic scale's");
 
     Tuning edo17 = tuningFromBuiltin(builtinTunings[0]);
     check(edo17.groupSteps == 17, "17-EDO has 17 steps a group");
     // Root A (index 0) sits on MIDI 21. Step 17 is one octave up.
-    check(near(tuningTonePitch(edo17, 0, 0), 21.0), "17-EDO step 0 is the root");
-    check(near(tuningTonePitch(edo17, 0, 17), 33.0), "17-EDO step 17 is an octave up");
-    check(near(tuningTonePitch(edo17, 0, 5), 21.0 + 5 * 12.0 / 17), "17-EDO step 5");
+    check(approx(tuningTonePitch(edo17, 0, 0), 21.0), "17-EDO step 0 is the root");
+    check(approx(tuningTonePitch(edo17, 0, 17), 33.0), "17-EDO step 17 is an octave up");
+    check(approx(tuningTonePitch(edo17, 0, 5), 21.0 + 5 * 12.0 / 17), "17-EDO step 5");
 
     const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
-    check(near(tuningToneCents(bp, 13), 1901.9550008653874), "Bohlen-Pierce repeats at the tritave");
+    check(approx(tuningToneCents(bp, 13), 1901.9550008653874), "Bohlen-Pierce repeats at the tritave");
     // Root A: some group of every tuning starts exactly on A4, tone 0 stays low but
     // playable, and an octave tuning keeps its old anchor (group 4).
     check(tuningAnchorGroup(edo17) == 4, "an octave tuning anchors on group 4");
@@ -80,28 +80,28 @@ void tuningMaths()
         const Tuning t = tuningFromBuiltin(builtinTunings[i]);
         const double anchor = tuningTonePitch(t, 0, tuningAnchorGroup(t) * t.groupSteps);
         const double low    = tuningTonePitch(t, 0, 0);
-        if (!near(anchor, 69.0) || low < 21.0 - 1e-9 || low > 69.0)
+        if (!approx(anchor, 69.0) || low < 21.0 - 1e-9 || low > 69.0)
             check(false, (std::string(t.name) + " sits on A4").c_str());
     }
-    check(near(tuningTonePitch(bp, 0, tuningAnchorGroup(bp) * 13 + 13), 69.0 + 19.01955),
+    check(approx(tuningTonePitch(bp, 0, tuningAnchorGroup(bp) * 13 + 13), 69.0 + 19.01955),
           "the next Bohlen-Pierce group is a tritave above A4");
-    check(near(tuningTonePitch(bp, 3, tuningAnchorGroup(bp) * 13), 60.0), "root C sits on C4");
+    check(approx(tuningTonePitch(bp, 3, tuningAnchorGroup(bp) * 13), 60.0), "root C sits on C4");
     Tuning bp2 = bp;
     bp2.baseOctave = 2;
-    check(near(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 45.0), "base octave 2 puts A on A2");
+    check(approx(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 45.0), "base octave 2 puts A on A2");
     check(tuningTonePitch(bp2, 0, 0) >= 21.0 - 1e-9, "and tone 0 stays in range");
     bp2.baseOctave = kMaxBaseOctave;
-    check(near(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 117.0), "the top base octave");
+    check(approx(tuningTonePitch(bp2, 0, tuningAnchorGroup(bp2) * 13), 117.0), "the top base octave");
     Tuning edo17b = edo17;
     edo17b.baseOctave = 2;
     bool same17 = true;
     for (int n = 0; n < 120; ++n)
-        if (!near(tuningTonePitch(edo17b, 0, n), tuningTonePitch(edo17, 0, n))) same17 = false;
+        if (!approx(tuningTonePitch(edo17b, 0, n), tuningTonePitch(edo17, 0, n))) same17 = false;
     check(same17 && tuningRepeatsAtOctave(edo17) && !tuningRepeatsAtOctave(bp),
           "an octave tuning ignores the base octave");
 
     const Tuning edo7 = edoTuning(7);
-    check(edo7.groupSteps == 7 && near(edo7.stepCents, 1200.0 / 7) && edo7.hash == "edo:7",
+    check(edo7.groupSteps == 7 && approx(edo7.stepCents, 1200.0 / 7) && edo7.hash == "edo:7",
           "a custom 7-EDO");
 }
 
@@ -123,12 +123,12 @@ void sclParsing()
     check(parseScl(text, "file", t, err), "a valid file parses");
     check(t.kind == Tuning::Kind::Scale && t.name == "Test scale" && t.groupSteps == 4,
           "it is named by its description and has four steps");
-    check(near(t.cents[0], 193.157), "a cents value");
-    check(near(t.cents[1], 1200.0 * std::log2(1.25)), "a ratio");
-    check(near(t.cents[2], 1200.0 * std::log2(1.5)), "a ratio with a label after it");
-    check(near(t.cents[3], 1200.0), "an integer is a ratio, its period");
-    check(near(tuningToneCents(t, 0), 0.0) && near(tuningToneCents(t, 4), 1200.0) &&
-          near(tuningToneCents(t, 6), 1200.0 + t.cents[1]), "steps repeat at the period");
+    check(approx(t.cents[0], 193.157), "a cents value");
+    check(approx(t.cents[1], 1200.0 * std::log2(1.25)), "a ratio");
+    check(approx(t.cents[2], 1200.0 * std::log2(1.5)), "a ratio with a label after it");
+    check(approx(t.cents[3], 1200.0), "an integer is a ratio, its period");
+    check(approx(tuningToneCents(t, 0), 0.0) && approx(tuningToneCents(t, 4), 1200.0) &&
+          approx(tuningToneCents(t, 6), 1200.0 + t.cents[1]), "steps repeat at the period");
 
     check(!parseScl("desc\n3\n100.0\n", "f", t, err), "too few notes is refused");
     check(!parseScl("desc\nx\n", "f", t, err), "a missing count is refused");
@@ -185,14 +185,14 @@ void justScales()
         if (i < 0) { ok = false; continue; }
         const Tuning t = tuningFromBuiltin(builtinTunings[i]);
         if (t.kind != Tuning::Kind::Scale || t.groupSteps != sizes[k] ||
-            !near(tuningToneCents(t, sizes[k]), 1200.0) || builtinTuningIndex(t) != i ||
+            !approx(tuningToneCents(t, sizes[k]), 1200.0) || builtinTuningIndex(t) != i ||
             !tuningRepeatsAtOctave(t))
             ok = false;
     }
     check(ok, "each is a scale of the right size, repeating at the octave, and is found again");
     const Tuning maj = tuningFromBuiltin(builtinTunings[find("jimaj")]);
-    check(near(tuningToneCents(maj, 2), 1200.0 * std::log2(1.25)) &&
-          near(tuningTonePitch(maj, 0, 7 * 4 + 4), 69.0 + 12.0 * std::log2(1.5)),
+    check(approx(tuningToneCents(maj, 2), 1200.0 * std::log2(1.25)) &&
+          approx(tuningTonePitch(maj, 0, 7 * 4 + 4), 69.0 + 12.0 * std::log2(1.5)),
           "just major: a pure third, and a pure fifth above A4");
     auto ratio = [](const Tuning& t, int n) {
         const SimpleRatio r = tuningRootRatio(t, 0, n);
@@ -201,7 +201,7 @@ void justScales()
     const Tuning harm = tuningFromBuiltin(builtinTunings[find("harm8")]);
     check(ratio(harm, 3) == "11/8" && ratio(harm, 6) == "7/4", "the harmonic series labels its 11/8 and 7/4");
     const Tuning pyth = tuningFromBuiltin(builtinTunings[find("pyth12")]);
-    check(near(tuningToneCents(pyth, 4), 1200.0 * std::log2(81.0 / 64.0)), "Pythagorean's 81/64 third");
+    check(approx(tuningToneCents(pyth, 4), 1200.0 * std::log2(81.0 / 64.0)), "Pythagorean's 81/64 third");
     check(ratio(pyth, 4) == "81/64" && ratio(pyth, 6) == "729/512" && ratio(pyth, 11) == "243/128",
           "a just scale shows its own ratios, however complex");
     const Tuning chr = tuningFromBuiltin(builtinTunings[find("ji5chr")]);
@@ -427,7 +427,7 @@ void tuningConversion(const AppState& base)
     const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
     obs.changePatternHarmony(3, 0, "chrom1", true, bp);
     check(pat().notes[0].row == 2 * 13 + 3, "into Bohlen-Pierce: octave 4 goes to the root's group (2)");
-    check(near(pitch(0), 69.0 + 3 * 1901.9550008653874 / 1300.0), "and step 3 stays step 3 above A4");
+    check(approx(pitch(0), 69.0 + 3 * 1901.9550008653874 / 1300.0), "and step 3 stays step 3 above A4");
     check(pat().notes[1].row == 0 && pat().notes[2].row == 0,
           "octave 2 goes two groups down; octave 1 has no group left and stops at the lowest");
 
@@ -437,7 +437,7 @@ void tuningConversion(const AppState& base)
 
     const Tuning alpha = tuningFromBuiltin(builtinTunings[8]);
     obs.changePatternHarmony(3, 0, "chrom1", true, alpha);
-    check(pat().notes[0].row == 4 * 15 + 3 && near(pitch(0), 69.0 + 3 * 0.77965),
+    check(pat().notes[0].row == 4 * 15 + 3 && approx(pitch(0), 69.0 + 3 * 0.77965),
           "into Carlos alpha, whose root group is group 4 already");
 
     Tuning bp6 = bp;
