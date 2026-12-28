@@ -6,6 +6,9 @@
 #include <libremidi/libremidi.hpp>
 #include <algorithm>
 #include <cstdio>
+#if defined(_WIN32)
+#include <objbase.h>
+#endif
 
 namespace {
 
@@ -24,6 +27,30 @@ constexpr const char*    kMissing =
 #elif defined(__APPLE__)
 constexpr libremidi::API kApi = libremidi::API::COREMIDI_UMP;
 constexpr const char*    kMissing = "this system's CoreMIDI has no MIDI 2.0 support (needs macOS 11+)";
+#elif defined(_WIN32)
+constexpr libremidi::API kApi = libremidi::API::WINDOWS_MIDI_SERVICES;
+constexpr const char*    kMissing =
+    "Windows MIDI Services is not available (needs Windows 11 with the Windows MIDI "
+    "Services runtime installed)";
+#endif
+
+// Windows MIDI Services is WinRT, so every thread that touches it needs COM. Each
+// thread joins once, for as long as it lives. The UI thread is FLTK's, which joins a
+// single-threaded apartment for drag and drop (OleInitialize), so ports are made
+// there in one too, in case FLTK has not yet; the threads that only send (the
+// MidiScheduler's sender) join the multi-threaded apartment. On a thread already in
+// the other kind the call fails harmlessly and the thread stays as it was.
+#if defined(_WIN32)
+struct ComJoin {
+    bool joined = false;
+    explicit ComJoin(DWORD mode) { joined = SUCCEEDED(CoInitializeEx(nullptr, mode)); }
+    ~ComJoin() { if (joined) CoUninitialize(); }
+};
+void joinComToMake() { thread_local ComJoin join(COINIT_APARTMENTTHREADED); }
+void joinComToSend() { thread_local ComJoin join(COINIT_MULTITHREADED); }
+#else
+void joinComToMake() {}
+void joinComToSend() {}
 #endif
 
 libremidi::output_api_configuration apiConfig()
@@ -36,6 +63,10 @@ libremidi::output_api_configuration apiConfig()
     libremidi::coremidi_ump::output_configuration c;
     c.client_name = "luvie";
     return c;
+#elif defined(_WIN32)
+    libremidi::winmidi::output_configuration c;
+    c.client_name = "Luvie";   // shown as the virtual device's manufacturer
+    return c;
 #endif
 }
 
@@ -44,6 +75,7 @@ libremidi::output_api_configuration apiConfig()
 NativeUmpPort::NativeUmpPort(std::string name)
     : Port(std::move(name))
 {
+    joinComToMake();
     // libremidi asserts its backend is there rather than failing, so ask first.
     const auto apis = libremidi::available_ump_apis();
     if (std::find(apis.begin(), apis.end(), kApi) == apis.end()) {
@@ -70,9 +102,9 @@ void NativeUmpPort::rename(const std::string& n)
     name_ = n;
     std::lock_guard<std::mutex> lk(sendMutex_);
     if (!out_) return;
-    // In place where the system can (ALSA), so connections survive. CoreMIDI's
-    // libremidi backend cannot rename a source, so there the port is remade under the
-    // new name, and whatever was listening to it has to reconnect.
+    // In place where the system can (ALSA), so connections survive. libremidi's
+    // CoreMIDI and Windows MIDI Services backends cannot rename a port, so there it is
+    // remade under the new name, and whatever was listening to it has to reconnect.
     if (out_->set_port_name(n) == stdx::error{}) return;
     out_->close_port();
     if (out_->open_virtual_port(n) != stdx::error{}) {
@@ -85,6 +117,7 @@ void NativeUmpPort::rename(const std::string& n)
 void NativeUmpPort::send(const uint8_t* msg, int len, int32_t pitch79)
 {
     if (!out_) return;
+    joinComToSend();
     ump::Packet pk;
     if (ump_.translate(msg, len, pitch79, pk))
         out_->send_ump(pk.w[0], pk.w[1]);

@@ -127,16 +127,34 @@ FetchContent_Declare(rtmidi
 # On Linux through the ALSA sequencer's UMP support (kernel 6.5+, alsa-lib 1.2.10+),
 # which libremidi loads at runtime rather than linking; on macOS through CoreMIDI's
 # MIDI 2.0 sources (macOS 11+, which is already the deployment target), linking the
-# CoreMIDI, CoreAudio and CoreFoundation frameworks. Only those backends are wanted:
-# JACK MIDI is our own engine's, and libremidi's PipeWire, network and
-# computer-keyboard backends would add clients or dependencies for nothing. MIT/BSD.
-# Not fetched on Windows until the MIDI Services port follows; there the port type is
-# simply unavailable (LUVIE_HAVE_NATIVE_UMP).
+# CoreMIDI, CoreAudio and CoreFoundation frameworks; on Windows through Windows MIDI
+# Services' virtual devices, which a Windows 11 system has only once the Windows MIDI
+# Services runtime is installed. Only those backends are wanted: JACK MIDI is our own
+# engine's, and libremidi's PipeWire, network, computer-keyboard, WinMM, UWP and
+# KDMAPI backends would add clients or dependencies for nothing. MIT/BSD.
+#
+# The Windows backend is C++/WinRT. Under MinGW that needs MSYS2's cppwinrt package
+# (mingw-w64-ucrt-x86_64-cppwinrt), and libremidi downloads Microsoft's Windows MIDI
+# Services SDK package (headers only; the runtime comes with the service) at
+# configure time. Without the package the port type is simply unavailable
+# (LUVIE_HAVE_NATIVE_UMP), so a Windows build without it still works.
 if(UNIX)
     set(LUVIE_NATIVE_UMP ON)
+elseif(WIN32)
+    find_path(LUVIE_CPPWINRT_INCLUDE "winrt/Windows.Devices.Midi.h")
+    if(LUVIE_CPPWINRT_INCLUDE OR MSVC)
+        set(LUVIE_NATIVE_UMP ON)
+    else()
+        message(WARNING "C++/WinRT headers not found (on MSYS2 UCRT64, install "
+                        "mingw-w64-ucrt-x86_64-cppwinrt): no Native MIDI 2 ports")
+        set(LUVIE_NATIVE_UMP OFF)
+    endif()
 else()
     set(LUVIE_NATIVE_UMP OFF)
 endif()
+set(LIBREMIDI_NO_WINMM     ON)   # RtMidi covers MIDI 1.0 on Windows
+set(LIBREMIDI_NO_WINUWP    ON)
+set(LIBREMIDI_NO_KDMAPI    ON)
 set(LIBREMIDI_NO_JACK      ON)
 set(LIBREMIDI_NO_PIPEWIRE  ON)
 set(LIBREMIDI_NO_NETWORK   ON)

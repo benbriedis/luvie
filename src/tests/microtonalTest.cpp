@@ -512,6 +512,8 @@ void nativeUmpOutput()
     oc.track_virtual = true;   // by default only hardware ports are listed
 #if defined(__APPLE__)
     namespace backend = libremidi::coremidi_ump;
+#elif defined(_WIN32)
+    namespace backend = libremidi::winmidi;
 #else
     namespace backend = libremidi::alsa_seq_ump;
 #endif

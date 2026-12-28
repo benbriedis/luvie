@@ -70,7 +70,7 @@ RtMidi 6.0.0
     Copyright (c) 2003-2023 Gary P. Scavone
     MIT-style licence. Linked statically. Licence text: LICENSES/RtMidi/LICENSE
 
-libremidi 5.4.2 (Linux and macOS builds)
+libremidi 5.4.2
     https://github.com/celtera/libremidi
     Copyright (c) 2017-2023 Jean-Michaël Celerier & the libremidi contributors;
     derived in part from RtMidi, Copyright (c) 2003-2017 Gary P. Scavone

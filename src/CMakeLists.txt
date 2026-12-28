@@ -83,6 +83,9 @@ if(LUVIE_NATIVE_UMP)
     target_sources(luvie_core PRIVATE outputs/nativeUmpPort.cpp)
     target_link_libraries(luvie_core PUBLIC libremidi)
     target_compile_definitions(luvie_core PUBLIC LUVIE_HAVE_NATIVE_UMP)
+    if(WIN32)
+        target_link_libraries(luvie_core PUBLIC ole32)   # CoInitializeEx
+    endif()
 endif()
 
 # ---- Embedded UI font (Linux) ----
