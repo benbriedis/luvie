@@ -70,6 +70,15 @@ luvie_add_library_license(RtMidi        "${rtmidi_SOURCE_DIR}/LICENSE")
 if(LUVIE_NATIVE_UMP)
     luvie_add_library_license(libremidi "${libremidi_SOURCE_DIR}/LICENSE.md")
 endif()
+# On Windows those ports are C++/WinRT, whose headers are mostly inline code, so code
+# from C++/WinRT itself and from the Windows MIDI Services SDK's generated headers is
+# compiled into the binaries. Both are MIT. Kept in the tree rather than copied from
+# the packages: the SDK package has no licence file (its metadata only says "MIT"),
+# and these are its repository's and C++/WinRT's own texts.
+if(LUVIE_NATIVE_UMP AND WIN32)
+    luvie_add_library_license(WindowsMidiServices "${CMAKE_SOURCE_DIR}/cmake/licenses/WindowsMidiServices/LICENSE")
+    luvie_add_library_license(cppwinrt            "${CMAKE_SOURCE_DIR}/cmake/licenses/cppwinrt/LICENSE")
+endif()
 luvie_add_library_license(LV2           "${lv2_SOURCE_DIR}/COPYING"
                                         "${lv2_SOURCE_DIR}/LICENSES")
 luvie_add_library_license(nlohmann_json "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT")

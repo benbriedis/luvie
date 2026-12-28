@@ -77,6 +77,19 @@ libremidi 5.4.2
     BSD 2-Clause Licence, and MIT-style for the RtMidi-derived code. Linked
     statically. Licence text: LICENSES/libremidi/LICENSE.md
 
+Windows MIDI Services App SDK 1.0.15-rc.2.15 (Windows builds only)
+    https://github.com/microsoft/MIDI
+    Copyright (c) Microsoft Corporation.
+    MIT Licence. Its generated C++/WinRT headers are compiled into the Windows
+    binaries; the SDK runtime itself is not shipped.
+    Licence text: LICENSES/WindowsMidiServices/LICENSE
+
+C++/WinRT (Windows builds only)
+    https://github.com/microsoft/cppwinrt
+    Copyright (c) Microsoft Corporation.
+    MIT Licence. Header-only, but compiled into the Windows binaries.
+    Licence text: LICENSES/cppwinrt/LICENSE
+
 nlohmann/json 3.11.3
     https://github.com/nlohmann/json
     Copyright (c) 2013-2022 Niels Lohmann

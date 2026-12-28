@@ -134,16 +134,33 @@ FetchContent_Declare(rtmidi
 # KDMAPI backends would add clients or dependencies for nothing. MIT/BSD.
 #
 # The Windows backend is C++/WinRT. Under MinGW that needs MSYS2's cppwinrt package
-# (mingw-w64-ucrt-x86_64-cppwinrt), and libremidi downloads Microsoft's Windows MIDI
-# Services SDK package (headers only; the runtime comes with the service) at
-# configure time. Without the package the port type is simply unavailable
-# (LUVIE_HAVE_NATIVE_UMP), so a Windows build without it still works.
+# (mingw-w64-ucrt-x86_64-cppwinrt), and Microsoft's Windows MIDI Services SDK package
+# (headers and metadata only; the runtime comes with the service). libremidi would
+# download the SDK itself, but unverified, so it is downloaded here instead, pinned
+# by hash, and handed over. Without cppwinrt the port type is simply unavailable
+# (LUVIE_HAVE_NATIVE_UMP), so a Windows build without it still works. Both are MIT;
+# cmake/GatherLicenses.cmake ships their texts, kept in cmake/licenses/ as neither
+# package carries one we can copy (the SDK's has none; MSYS2's is not checked).
 if(UNIX)
     set(LUVIE_NATIVE_UMP ON)
 elseif(WIN32)
     find_path(LUVIE_CPPWINRT_INCLUDE "winrt/Windows.Devices.Midi.h")
-    if(LUVIE_CPPWINRT_INCLUDE OR MSVC)
+    if(LUVIE_CPPWINRT_INCLUDE)
         set(LUVIE_NATIVE_UMP ON)
+        set(_luvie_winmidi_sdk "${CMAKE_BINARY_DIR}/winmidi-sdk-1.0.15-rc.2.15.zip")
+        # Skipped when the file is already there with this hash.
+        file(DOWNLOAD
+            "https://github.com/microsoft/MIDI/releases/download/rc-2/Microsoft.Windows.Devices.Midi2.1.0.15-rc.2.15.nupkg"
+            "${_luvie_winmidi_sdk}"
+            EXPECTED_HASH SHA256=fb0bb2896c749691ad7e11a6a05bf9f1d7d2c61318391cc6e491cd35ab041084
+            STATUS _luvie_dl)
+        list(GET _luvie_dl 0 _luvie_dl_code)
+        if(NOT _luvie_dl_code EQUAL 0)
+            list(GET _luvie_dl 1 _luvie_dl_msg)
+            message(FATAL_ERROR "Could not download the Windows MIDI Services SDK: ${_luvie_dl_msg}")
+        endif()
+        set(LIBREMIDI_DOWNLOAD_CPPWINRT  OFF)
+        set(LIBREMIDI_WINMIDI_HEADERS_ZIP "${_luvie_winmidi_sdk}")
     else()
         message(WARNING "C++/WinRT headers not found (on MSYS2 UCRT64, install "
                         "mingw-w64-ucrt-x86_64-cppwinrt): no Native MIDI 2 ports")
