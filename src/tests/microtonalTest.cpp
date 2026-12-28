@@ -24,6 +24,15 @@
 #include "timelineIO.hpp"
 #include "tuning.hpp"
 #include "ump.hpp"
+#ifdef LUVIE_HAVE_NATIVE_UMP
+#include "nativeUmpPort.hpp"
+#include <libremidi/backends.hpp>
+#include <libremidi/libremidi.hpp>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -315,6 +324,19 @@ void roundTrip(const AppState& base)
     check(!back.jackOutputs.empty() && back.jackOutputs[0].midi2, "a MIDI 2.0 port survives");
     check(back.jackOutputs.size() < 2 || !back.jackOutputs[1].midi2, "a MIDI 1.0 port stays one");
 
+    // A Native MIDI 2 port keeps both halves of its type.
+    if (st.jackOutputs.size() >= 3) {
+        st.jackOutputs[2].backend = MidiBackend::Native;
+        st.jackOutputs[2].midi2   = true;
+        AppState back3;
+        check(appStateFromJsonString(appStateToJsonString(st), back3) &&
+              back3.jackOutputs.size() >= 3 &&
+              back3.jackOutputs[2].backend == MidiBackend::Native && back3.jackOutputs[2].midi2,
+              "a Native MIDI 2 port survives");
+        st.jackOutputs[2].backend = MidiBackend::Jack;
+        st.jackOutputs[2].midi2   = false;
+    }
+
     // A built-in just scale is a list of ratios, saved like an import.
     int ji = -1;
     for (int i = 0; i < numBuiltinTunings; ++i)
@@ -472,6 +494,55 @@ void engineOutput(const AppState& base)
 
 } // namespace
 
+// A Native MIDI 2 port, end to end: it opens on the system's MIDI 2.0 layer, and a
+// MIDI 2.0 listener there gets its notes with their exact pitch. Skipped where the
+// system has none (a CI machine without the ALSA sequencer), but the port must then
+// say why.
+void nativeUmpOutput()
+{
+#ifdef LUVIE_HAVE_NATIVE_UMP
+    printf("native MIDI 2.0 port\n");
+    NativeUmpPort port("luvie-test-out");
+    if (!port.ok()) {
+        check(!port.why().empty(), "a port that cannot open says why");
+        printf("  (skipped: %s)\n", port.why().c_str());
+        return;
+    }
+    libremidi::observer_configuration oc;
+    oc.track_virtual = true;   // by default only hardware ports are listed
+    libremidi::observer obs{oc, libremidi::alsa_seq_ump::observer_configuration{}};
+    const libremidi::input_port* src = nullptr;
+    const auto ports = obs.get_input_ports();
+    for (const auto& p : ports)
+        if (p.port_name.find("luvie-test-out") != std::string::npos) src = &p;
+    check(src != nullptr, "the port shows up on the system");
+    if (!src) return;
+
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<uint32_t> got;
+    libremidi::ump_input_configuration conf;
+    conf.on_message = [&](const libremidi::ump& u) {
+        std::lock_guard<std::mutex> lk(m);
+        got.push_back(u.data[0]);
+        got.push_back(u.data[1]);
+        cv.notify_all();
+    };
+    libremidi::midi_in in{conf, libremidi::alsa_seq_ump::input_configuration{}};
+    check(in.open_port(*src) == stdx::error{}, "a listener connects to it");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    const int32_t p79 = ump::pitch79(60.25);
+    const uint8_t on[3] = {0x92, 60, 100};
+    port.rawPitched(on, 3, p79);
+    std::unique_lock<std::mutex> lk(m);
+    cv.wait_for(lk, std::chrono::seconds(2), [&] { return got.size() >= 2; });
+    const ump::Packet want = ump::noteOn(2, 60, 100, p79);
+    check(got.size() >= 2 && got[0] == want.w[0] && got[1] == want.w[1],
+          "a note arrives as a MIDI 2.0 note-on carrying its exact pitch");
+#endif
+}
+
 int main(int argc, char** argv)
 {
     tuningMaths();
@@ -480,6 +551,7 @@ int main(int argc, char** argv)
     rootRatios();
     justScales();
     umpEncoding();
+    nativeUmpOutput();
     AppState base;
     if (argc < 2 || !loadFixture(argv[1], base)) {
         printf("usage: microtonal_test <fixture.json>\n");

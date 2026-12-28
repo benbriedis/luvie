@@ -41,8 +41,11 @@ public:
     void  sendRaw(const char* name, const uint8_t* data, int len, int32_t pitch79 = -1);
     bool  anyJack() const;
     bool  anyNonJack() const;   // a Native or Debug port: sent by the MidiScheduler
-    // MIDI 2.0 ports the backend could not create (JACK up, but without UMP ports).
-    std::vector<std::string> failedPorts() const;
+    // A MIDI 2.0 port the backend could not create, and why, for the alerts.
+    struct FailedPort { std::string name, why; };
+    // Jack ones only count while JACK is up (it is then a JACK without UMP ports);
+    // a Native one, whose system has no MIDI 2.0 sequencer, always does.
+    std::vector<FailedPort> failedPorts(bool jackUp) const;
 
     // Applied to every DebugPort as it is created (render pitch → note name).
     std::function<std::string(int)> debugPitchName;

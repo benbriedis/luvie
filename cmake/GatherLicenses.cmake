@@ -65,6 +65,11 @@ endfunction()
 
 luvie_add_library_license(FLTK          "${fltk_SOURCE_DIR}/COPYING")
 luvie_add_library_license(RtMidi        "${rtmidi_SOURCE_DIR}/LICENSE")
+# libremidi (BSD-2-Clause, with the MIT text of the RtMidi code it grew from) is only in
+# the builds that make Native MIDI 2 ports, so only those carry its licence.
+if(LUVIE_NATIVE_UMP)
+    luvie_add_library_license(libremidi "${libremidi_SOURCE_DIR}/LICENSE.md")
+endif()
 luvie_add_library_license(LV2           "${lv2_SOURCE_DIR}/COPYING"
                                         "${lv2_SOURCE_DIR}/LICENSES")
 luvie_add_library_license(nlohmann_json "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT")

@@ -12,7 +12,7 @@
 struct JackOutput {
     std::string portName; // name of our registered MIDI output port
     MidiBackend backend = MidiBackend::Jack;  // where the port sends (Jack/Native/Debug)
-    bool        midi2   = false;  // MIDI 2.0 (UMP) rather than MIDI 1.0; Jack only for now
+    bool        midi2   = false;  // MIDI 2.0 (UMP) rather than MIDI 1.0; Jack or Native
 };
 
 // One MIDI input port. Jack/Native/Plugin only — Debug is an output-only sink.

@@ -77,6 +77,14 @@ target_link_libraries(luvie_core PUBLIC
     nlohmann_json::nlohmann_json   # header-only; songEditor/timelineIO.cpp
 )
 
+# The "Native MIDI 2" output ports, where libremidi was fetched (the top-level
+# CMakeLists.txt). Without it the port type stays greyed out.
+if(LUVIE_NATIVE_UMP)
+    target_sources(luvie_core PRIVATE outputs/nativeUmpPort.cpp)
+    target_link_libraries(luvie_core PUBLIC libremidi)
+    target_compile_definitions(luvie_core PUBLIC LUVIE_HAVE_NATIVE_UMP)
+endif()
+
 # ---- Embedded UI font (Linux) ----
 # Luvie Sans -- Noto Sans cut down to Latin; see
 # tools/make-ui-font.py, which builds the committed .ttf files in src/fonts/. Compiled

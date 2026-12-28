@@ -5,6 +5,9 @@
 #include "jackPort.hpp"
 #include "rtMidiPort.hpp"
 #include "debugPort.hpp"
+#ifdef LUVIE_HAVE_NATIVE_UMP
+#include "nativeUmpPort.hpp"
+#endif
 #include "pluginOutPort.hpp"
 #include "jackTransport.hpp"
 #include <algorithm>
@@ -14,6 +17,9 @@ std::unique_ptr<Port> PortRegistry::make(const JackOutput& o)
 {
     switch (o.backend) {
         case MidiBackend::Native:
+#ifdef LUVIE_HAVE_NATIVE_UMP
+            if (o.midi2) return std::make_unique<NativeUmpPort>(o.portName);
+#endif
             return std::make_unique<RtMidiPort>(o.portName);
         case MidiBackend::Debug: {
             auto p = std::make_unique<DebugPort>(o.portName);
@@ -34,10 +40,10 @@ void PortRegistry::reconcile(const std::vector<JackOutput>& ports)
     std::vector<std::unique_ptr<Port>> next;
     next.reserve(ports.size());
 
-    // Reuse an existing port with the same name, backend AND protocol. A Jack port
-    // keeps only those (MIDI 2.0 is Jack-only), so the others never mismatch on it.
+    // Reuse an existing port with the same name, backend AND protocol. A backend
+    // without MIDI 2.0 ports never has one, so its ports never mismatch on it.
     for (const auto& o : ports) {
-        const bool midi2 = o.backend == MidiBackend::Jack && o.midi2;
+        const bool midi2 = backendSupportsMidi2(o.backend) && o.midi2;
         auto it = std::find_if(ports_.begin(), ports_.end(), [&](const std::unique_ptr<Port>& p) {
             return p && p->name() == o.portName && p->backend() == o.backend &&
                    p->midi2() == midi2;
@@ -56,7 +62,7 @@ void PortRegistry::reconcile(const std::vector<JackOutput>& ports)
     for (size_t i = 0; i < next.size(); ++i)
         if (!next[i]) {
             JackOutput o = ports[i];
-            o.midi2 = o.backend == MidiBackend::Jack && o.midi2;
+            o.midi2 = backendSupportsMidi2(o.backend) && o.midi2;
             next[i] = make(o);
         }
     ports_ = std::move(next);
@@ -95,12 +101,22 @@ void PortRegistry::sendRaw(const char* name, const uint8_t* data, int len, int32
         }
 }
 
-std::vector<std::string> PortRegistry::failedPorts() const
+std::vector<PortRegistry::FailedPort> PortRegistry::failedPorts(bool jackUp) const
 {
-    std::vector<std::string> names;
-    for (const auto& p : ports_)
-        if (p && p->midi2() && !p->ok()) names.push_back(p->name());
-    return names;
+    std::vector<FailedPort> failed;
+    for (const auto& p : ports_) {
+        if (!p || !p->midi2() || p->ok()) continue;
+        if (p->backend() == MidiBackend::Jack) {
+            if (jackUp)
+                failed.push_back({p->name(), "it needs PipeWire's JACK (pipewire-jack)"});
+        }
+#ifdef LUVIE_HAVE_NATIVE_UMP
+        else if (p->backend() == MidiBackend::Native) {
+            failed.push_back({p->name(), static_cast<const NativeUmpPort*>(p.get())->why()});
+        }
+#endif
+    }
+    return failed;
 }
 
 bool PortRegistry::anyJack() const

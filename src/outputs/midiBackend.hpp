@@ -6,7 +6,8 @@
 
 // Where a MIDI output port sends its events.
 //   Jack   — a JACK MIDI output port, driven by the real-time transport engine.
-//   Native — a native MIDI port via RtMidi (ALSA on Linux, CoreMIDI on macOS).
+//   Native — a native MIDI port via RtMidi (ALSA on Linux, CoreMIDI on macOS), or
+//            for MIDI 2.0 via libremidi (the ALSA sequencer's UMP support; Linux).
 //   Debug  — print note/CC messages to the console.
 //   Plugin — one of the LV2 plugin's own MIDI output ports (hosted mode only).
 //
@@ -19,6 +20,16 @@ enum class MidiBackend { Jack, Native, Debug, Plugin };
 // keeps its settings, it just cannot use the ones this mode has no output for.
 inline bool backendSupported(MidiBackend b, bool pluginMode) {
     return pluginMode ? (b == MidiBackend::Plugin) : (b != MidiBackend::Plugin);
+}
+
+// Backends whose ports can speak MIDI 2.0 (UMP): Jack always (PipeWire's UMP ports,
+// though jack2 refuses them at runtime), and Native where Luvie was built with
+// libremidi. A port saved as MIDI 2.0 on a backend without it plays as MIDI 1.0.
+inline bool backendSupportsMidi2(MidiBackend b) {
+#ifdef LUVIE_HAVE_NATIVE_UMP
+    if (b == MidiBackend::Native) return true;
+#endif
+    return b == MidiBackend::Jack;
 }
 
 // The backend newly added ports get when the stored default is unusable here.

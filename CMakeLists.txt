@@ -122,6 +122,34 @@ FetchContent_Declare(rtmidi
     EXCLUDE_FROM_ALL
 )
 
+# libremidi — the "Native MIDI 2" output ports (outputs/nativeUmpPort.cpp): virtual
+# MIDI 2.0 (UMP) outputs on the platform's own MIDI layer, which RtMidi cannot make.
+# Linux only for now, through the ALSA sequencer's UMP support (kernel 6.5+, alsa-lib
+# 1.2.10+), which libremidi loads at runtime rather than linking. Only that backend is
+# wanted: JACK MIDI is our own engine's, and libremidi's PipeWire, network and
+# computer-keyboard backends would add clients or dependencies for nothing. MIT/BSD.
+# Fetched on Linux only until the macOS (CoreMIDI) and Windows (MIDI Services) ports
+# follow; elsewhere the port type is simply unavailable (LUVIE_HAVE_NATIVE_UMP).
+if(UNIX AND NOT APPLE)
+    set(LUVIE_NATIVE_UMP ON)
+else()
+    set(LUVIE_NATIVE_UMP OFF)
+endif()
+set(LIBREMIDI_NO_JACK      ON)
+set(LIBREMIDI_NO_PIPEWIRE  ON)
+set(LIBREMIDI_NO_NETWORK   ON)
+set(LIBREMIDI_NO_KEYBOARD  ON)
+set(LIBREMIDI_NO_UDEV      ON)   # hotplug notices; Luvie only makes virtual ports
+set(LIBREMIDI_NO_BOOST     ON)
+set(LIBREMIDI_NO_EXPORTS   ON)   # linked statically, and into the plugin's luvie_core
+set(LIBREMIDI_EXAMPLES     OFF)
+set(LIBREMIDI_TESTS        OFF)
+FetchContent_Declare(libremidi
+    GIT_REPOSITORY https://github.com/celtera/libremidi.git
+    GIT_TAG        511120bf9cb7b5630012a6b606e260847ccc5283   # 5.4.2+, 2026-12-27
+    EXCLUDE_FROM_ALL
+)
+
 # liblo — OSC, used by the NSM session-management client (src/nsm.cpp) and by the
 # plugin's Ardour OSC transport control (src/transports/oscTransport.cpp).
 # Fetched and linked statically rather than taken from the system, so NSM works on every
@@ -174,6 +202,15 @@ FetchContent_Declare(nlohmann_json
 )
 
 FetchContent_MakeAvailable(fltk lv2 rtmidi nlohmann_json jack_hdrs liblo)
+if(LUVIE_NATIVE_UMP)
+    # Static, like every other dependency here, so the binaries carry no libremidi.so.
+    # libremidi builds whatever BUILD_SHARED_LIBS says, which a dependency's cache
+    # option leaves ON, so it is overridden for libremidi alone.
+    set(_luvie_saved_shared ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_MakeAvailable(libremidi)
+    set(BUILD_SHARED_LIBS ${_luvie_saved_shared})
+endif()
 
 # RtMidi's CMakeLists does `target_compile_definitions(rtmidi PRIVATE RTMIDI_EXPORT)`
 # unconditionally, without consulting RTMIDI_BUILD_SHARED_LIBS. On Windows that macro

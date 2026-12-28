@@ -30,7 +30,7 @@ static constexpr int addBtnW  = 150;
 static constexpr int addBtnPad= 10;
 static constexpr int pad      = 16;
 static constexpr int delBtnSz = 26;
-static constexpr int backendW = 90;   // per-port Jack/Native/Debug dropdown
+static constexpr int backendW = 122;  // per-port type dropdown; fits "Native MIDI 2"
 static constexpr int backendGap = 8;
 
 static constexpr int chanColH2   = 22;
@@ -190,12 +190,22 @@ static void fillBackendChoice(ModernChoice* c, bool pluginMode)
     }
 }
 
-// A port row's dropdown is the backend list plus one more item, after them all:
-// a Jack port that speaks MIDI 2.0 (a PipeWire UMP port). Its index is past the
-// enum, so the row maps it with portTypeIndex()/portTypeFromIndex() below.
-static constexpr int kJackMidi2Item = 4;
+// A port row's dropdown is the backend list plus two more items, after them all:
+// the MIDI 2.0 kinds of port, a Jack one (a PipeWire UMP port) and a Native one (the
+// system's MIDI 2.0 layer, via libremidi). Their indices are past the enum, so the
+// row maps them with portTypeIndex() and the backend callback below.
+static constexpr int kJackMidi2Item   = 4;
+static constexpr int kNativeMidi2Item = 5;
 static_assert(kJackMidi2Item == static_cast<int>(MidiBackend::Plugin) + 1,
-              "the MIDI 2.0 item follows the last backend");
+              "the MIDI 2.0 items follow the last backend");
+
+// Whether a port may keep a MIDI 2.0 setting: one of the backends that can have it on
+// some build. A Native one where this build has no MIDI 2.0 keeps the setting (shown
+// greyed, playing as MIDI 1.0), so a song moved between machines does not lose it.
+static bool midi2Kept(MidiBackend b, bool midi2)
+{
+    return midi2 && (b == MidiBackend::Jack || b == MidiBackend::Native);
+}
 
 static void fillPortTypeChoice(ModernChoice* c, bool pluginMode)
 {
@@ -203,11 +213,17 @@ static void fillPortTypeChoice(ModernChoice* c, bool pluginMode)
     c->add("Jack MIDI 2");
     if (!backendSupported(MidiBackend::Jack, pluginMode))
         c->mode(kJackMidi2Item, c->mode(kJackMidi2Item) | FL_MENU_INACTIVE);
+    c->add("Native MIDI 2");
+    if (!backendSupported(MidiBackend::Native, pluginMode) ||
+        !backendSupportsMidi2(MidiBackend::Native))
+        c->mode(kNativeMidi2Item, c->mode(kNativeMidi2Item) | FL_MENU_INACTIVE);
 }
 
 static int portTypeIndex(MidiBackend b, bool midi2)
 {
-    return (b == MidiBackend::Jack && midi2) ? kJackMidi2Item : static_cast<int>(b);
+    if (midi2Kept(b, midi2))
+        return b == MidiBackend::Jack ? kJackMidi2Item : kNativeMidi2Item;
+    return static_cast<int>(b);
 }
 
 // The MIDI input's type dropdown. Debug is absent (it is an output-only sink), so
@@ -440,7 +456,7 @@ void OutputsOverlay::setOutputs(const std::vector<JackOutput>& ports) {
     for (const auto& p : ports)
         if (!p.portName.empty())
             outputs_.push_back({nextPortId_++, p.portName, p.backend,
-                                p.backend == MidiBackend::Jack && p.midi2});
+                                midi2Kept(p.backend, p.midi2)});
     if (outputs_.empty())
         addDefaultOutputs();
     rebuildRows();
@@ -891,8 +907,10 @@ void OutputsOverlay::rebuildRows() {
         be->setHoverColor(buttonBgCol());
         fillPortTypeChoice(be, pluginMode_);
         be->value(portTypeIndex(outputs_[i].backend, outputs_[i].midi2));
-        be->tooltip("Jack MIDI 2: a MIDI 2.0 port, which sends microtonal notes at\n"
-                    "their exact pitch. Needs PipeWire's JACK (pipewire-jack).");
+        be->tooltip("Jack MIDI 2 and Native MIDI 2: MIDI 2.0 ports, which send\n"
+                    "microtonal notes at their exact pitch. Jack MIDI 2 needs\n"
+                    "PipeWire's JACK (pipewire-jack); Native MIDI 2 is an ALSA\n"
+                    "sequencer port, and needs Linux 6.5+.");
         be->callback(backendChoiceCb, this);
 
         auto* del = new ModernButton(
@@ -1427,9 +1445,10 @@ void OutputsOverlay::backendChoiceCb(Fl_Widget* w, void* d) {
         if (w != self->rows_[i].backendChoice) continue;
         int idx = static_cast<Fl_Choice*>(w)->value();
         if (idx < 0) return;
-        self->outputs_[i].midi2   = idx == kJackMidi2Item;
-        self->outputs_[i].backend = idx == kJackMidi2Item ? MidiBackend::Jack
-                                                          : static_cast<MidiBackend>(idx);
+        self->outputs_[i].midi2   = idx == kJackMidi2Item || idx == kNativeMidi2Item;
+        self->outputs_[i].backend = idx == kJackMidi2Item   ? MidiBackend::Jack
+                                  : idx == kNativeMidi2Item ? MidiBackend::Native
+                                                            : static_cast<MidiBackend>(idx);
         // Switching to/from Plugin changes whether the name is the port's own or the
         // LV2 output's, so both the row and the instrument dropdowns are redrawn.
         self->rebuildRows();

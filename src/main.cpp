@@ -328,12 +328,10 @@ static int luvieMain(int argc, char **argv) {
                 alerts.push_back(std::move(line));
         if (rtRefused && (router.active() != &jackTransport || portReg.anyNonJack()))
             alerts.push_back(rtAlert);
-        // JACK is up but would not make a MIDI 2.0 port: it has no UMP ports, which
-        // only PipeWire's JACK offers (jack2 does not).
-        if (!jackDown)
-            for (const auto& name : portReg.failedPorts())
-                alerts.push_back("MIDI 2.0 port \"" + name +
-                                 "\" could not be created: it needs PipeWire's JACK (pipewire-jack)");
+        // A MIDI 2.0 port its backend would not make: a JACK without UMP ports
+        // (only PipeWire's JACK has them), or a system MIDI layer without MIDI 2.0.
+        for (const auto& f : portReg.failedPorts(!jackDown))
+            alerts.push_back("MIDI 2.0 port \"" + f.name + "\" could not be created: " + f.why);
         app.bottomPane->setAlerts(alerts);
     };
 
@@ -382,7 +380,7 @@ static int luvieMain(int argc, char **argv) {
         for (const auto& ci : connOverlay->getInstruments()) {
             bool midi2 = false;
             for (const auto& o : outputs)
-                if (o.portName == ci.portName) { midi2 = o.backend == MidiBackend::Jack && o.midi2; break; }
+                if (o.portName == ci.portName) { midi2 = backendSupportsMidi2(o.backend) && o.midi2; break; }
             routings.push_back({ci.id, ci.portName, ci.midiChannel,
                                 ci.programNumber, ci.bankMsb, ci.bankLsb, midi2});
         }
