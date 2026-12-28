@@ -12,8 +12,15 @@ namespace {
 // The system MIDI layer this platform's MIDI 2.0 ports are made on.
 #if defined(__linux__)
 constexpr libremidi::API kApi = libremidi::API::ALSA_SEQ_UMP;
+#if LIBREMIDI_ALSA_HAS_UMP
 constexpr const char*    kMissing =
     "this system's ALSA has no MIDI 2.0 sequencer (needs Linux 6.5+ and alsa-lib 1.2.10+)";
+#else
+// The fault is the build's, not the system's: see alsa_hdrs in CMakeLists.txt.
+constexpr const char*    kMissing =
+    "this build of Luvie has no ALSA MIDI 2.0 support (it was built against alsa-lib "
+    "headers older than 1.2.10)";
+#endif
 #elif defined(__APPLE__)
 constexpr libremidi::API kApi = libremidi::API::COREMIDI_UMP;
 constexpr const char*    kMissing = "this system's CoreMIDI has no MIDI 2.0 support (needs macOS 11+)";

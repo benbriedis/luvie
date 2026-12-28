@@ -152,6 +152,27 @@ FetchContent_Declare(libremidi
     EXCLUDE_FROM_ALL
 )
 
+# alsa-lib's headers, for libremidi alone. libremidi compiles its ALSA MIDI 2.0
+# backend only when the alsa-lib headers it is built against are 1.2.10 or later, and
+# Linux builds are made on Ubuntu 22.04 (alsa-lib 1.2.6) so that they run on older
+# systems: against the system headers, a released Luvie had no ALSA MIDI 2.0 at all,
+# wherever it ran. Since libremidi loads libasound.so.2 at runtime rather than linking
+# it, newer headers are all it needs; on a system whose libasound is older, the backend
+# simply reports itself unavailable. The release tarball's include/ is usable as it is
+# (its configure-generated version.h and asoundlib.h are shipped, and alsa/ is a link
+# to .). Only declarations and macros are used, which LGPL-2.1 section 5 leaves free,
+# and no part of alsa-lib is shipped. Everything else (RtMidi) keeps the system's.
+# SOURCE_SUBDIR names a directory with no CMakeLists.txt, so this only downloads.
+if(LUVIE_NATIVE_UMP AND NOT APPLE)
+    FetchContent_Declare(alsa_hdrs
+        URL      https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.15.tar.bz2
+        URL_HASH SHA256=83770841585e766a60c99fd23f8c574c22643ae0cb1f2d20b793c3d84eb95a8d
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR  include
+        EXCLUDE_FROM_ALL
+    )
+endif()
+
 # liblo — OSC, used by the NSM session-management client (src/nsm.cpp) and by the
 # plugin's Ardour OSC transport control (src/transports/oscTransport.cpp).
 # Fetched and linked statically rather than taken from the system, so NSM works on every
@@ -212,6 +233,27 @@ if(LUVIE_NATIVE_UMP)
     set(BUILD_SHARED_LIBS OFF)
     FetchContent_MakeAvailable(libremidi)
     set(BUILD_SHARED_LIBS ${_luvie_saved_shared})
+    if(NOT APPLE)
+        FetchContent_MakeAvailable(alsa_hdrs)
+        # BEFORE, so these come ahead of the system's own, which libremidi also adds.
+        target_include_directories(libremidi SYSTEM BEFORE PUBLIC
+            "$<BUILD_INTERFACE:${alsa_hdrs_SOURCE_DIR}/include>")
+        # libremidi's own test (backends/linux/alsa.hpp). A build that fails it still
+        # works, but its Native MIDI 2 ports never open, so say so loudly.
+        include(CheckCXXSourceCompiles)
+        set(CMAKE_REQUIRED_INCLUDES "${alsa_hdrs_SOURCE_DIR}/include")
+        check_cxx_source_compiles([[
+            #include <alsa/asoundlib.h>
+            #if !__has_include(<alsa/ump.h>) || SND_LIB_VERSION < ((1 << 16) | (2 << 8) | 10)
+            #error "no UMP"
+            #endif
+            int main() { return 0; }]] LUVIE_ALSA_HEADERS_HAVE_UMP)
+        unset(CMAKE_REQUIRED_INCLUDES)
+        if(NOT LUVIE_ALSA_HEADERS_HAVE_UMP)
+            message(WARNING "libremidi's alsa-lib headers have no MIDI 2.0 (UMP) support: "
+                            "this build's Native MIDI 2 ports will never open")
+        endif()
+    endif()
 endif()
 
 # RtMidi's CMakeLists does `target_compile_definitions(rtmidi PRIVATE RTMIDI_EXPORT)`
