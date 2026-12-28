@@ -94,28 +94,21 @@ std::string tuningNoteMatch(double pitch, bool useSharp)
 }
 
 // A row's label. A chord or scale tone is named as a note. A tuning's step is
-// named by its number and then by the 12-TET note or quarter tone it matches, or,
-// if it matches neither, its cents above the group's first step. That one is named
-// as the note it starts on, so each group still says where it sits, with its
-// distance from that note when it is not close.
+// named by the 12-TET note or quarter tone it matches, or, if it matches neither,
+// by the nearest 12-TET note and how far off it is ("C5+16\u00a2"), so every row
+// says where it sits against the keyboard. (Its step number is drawn apart, in a
+// column of its own: see draw().)
 std::string HarmonyLabels::toneName(int n) const {
     if (tuning.isTwelveTet()) return noteName(n, rootPitch, chordIndex, useSharp);
-    const int size  = chordSize;
-    const int group = n / size, step = n % size;
     const double pitch = tonePitch(n);
-    const std::string match = tuningNoteMatch(pitch, useSharp);
-    if (step == 0) {
-        if (!match.empty()) return match;
+    std::string name = tuningNoteMatch(pitch, useSharp);
+    if (name.empty()) {
         const int nearest = (int)std::lround(pitch);
         const int dev     = (int)std::lround((pitch - nearest) * 100.0);
-        return spell(nearest, useSharp) + (dev > 0 ? " +" : " \xe2\x88\x92")
+        name = spell(nearest, useSharp) + (dev > 0 ? "+" : "\xe2\x88\x92")
              + std::to_string(std::abs(dev)) + "\xc2\xa2";
     }
-    const double cents = tuningToneCents(tuning, n) - tuningToneCents(tuning, group * size);
-    // A match is within kNoteMatchCents, so it says what the cents would, and
-    // stands in for them: the strip has no room for both.
-    if (!match.empty()) return std::to_string(step) + "  " + match;
-    return std::to_string(step) + "  " + std::to_string((int)std::lround(cents)) + "\xc2\xa2";
+    return name;
 }
 
 int HarmonyLabels::computeTotalTones() const {
@@ -158,23 +151,33 @@ void HarmonyLabels::setRowOffset(int offset) {
     redraw();
 }
 
-// virtualPos → the note name that row sounds, bonus rows included
-std::string HarmonyLabels::noteForRow(int virtualPos) const {
-    if (pitchGroupSize <= 0) return "";
-    int gs  = pitchGroupSize;
-    int pos = ((virtualPos % gs) + gs) % gs;
-    if (pos >= chordSize) {
-        // bonus row: named by the degree it kept
-        int bIdx = pos - chordSize;
-        if (bIdx >= (int)bonusDegrees.size()) return "";
-        int degree     = bonusDegrees[bIdx];
-        int pitchGroup = virtualPos / gs;
-        int n          = pitchGroup * chordSize + degree;
-        return toneName(n);
-    }
+// virtualPos → the tone index that row sounds, bonus rows included; -1 if none
+int HarmonyLabels::toneForRow(int virtualPos) const {
+    if (pitchGroupSize <= 0) return -1;
+    int gs         = pitchGroupSize;
+    int pos        = ((virtualPos % gs) + gs) % gs;
     int pitchGroup = virtualPos / gs;
-    int n          = pitchGroup * chordSize + pos;
-    return toneName(n);
+    if (pos >= chordSize) {
+        // bonus row: the degree it kept
+        int bIdx = pos - chordSize;
+        if (bIdx >= (int)bonusDegrees.size()) return -1;
+        return pitchGroup * chordSize + bonusDegrees[bIdx];
+    }
+    return pitchGroup * chordSize + pos;
+}
+
+// virtualPos → the note name that row sounds
+std::string HarmonyLabels::noteForRow(int virtualPos) const {
+    const int n = toneForRow(virtualPos);
+    return n < 0 ? std::string() : toneName(n);
+}
+
+// virtualPos → the simple ratio a tuned row makes with the root, as "p/q"
+std::string HarmonyLabels::ratioForRow(int virtualPos) const {
+    const int n = toneForRow(virtualPos);
+    if (n < 0 || tuning.isTwelveTet()) return {};
+    const SimpleRatio r = tuningRootRatio(tuning, rootPitch, n);
+    return r ? std::to_string(r.p) + "/" + std::to_string(r.q) : std::string();
 }
 
 // visual row → fractional MIDI pitch, matching playback; -1 if empty
@@ -220,6 +223,7 @@ void HarmonyLabels::draw() {
     static constexpr Fl_Color    borderCol = 0x37415100;
     static constexpr Fl_Font     font      = FL_HELVETICA;
     static constexpr Fl_Fontsize fontSize  = 10;
+    static constexpr Fl_Color    ratioCol  = 0xA5B4FC00;   // set apart from the names
 
     fl_color(bgCol);
     fl_rectf(x(), y(), w(), h());
@@ -247,11 +251,36 @@ void HarmonyLabels::draw() {
         // Drawn with accidentalText, not fl_draw, so that the "#" and "b" in a
         // note name come out as the signs themselves. It has no clipping of its
         // own, so a name too wide for the strip is clipped here.
+        // A tuned pattern's row reads step, name, ratio: the step number at the
+        // left edge (none on a group's first step), the name right-aligned, and the
+        // ratio the row makes with the root in a column on the right, left-aligned
+        // so the ratios line up.
+        if (!tuning.isTwelveTet()) {
+            const int n = toneForRow(virtualPos);
+            if (n >= 0 && n % chordSize != 0) {
+                fl_font(font, fontSize);
+                fl_color(FL_WHITE);
+                fl_draw(std::to_string(n % chordSize).c_str(), x() + kStepIndent, ry,
+                        w(), rowHeight, FL_ALIGN_LEFT);
+            }
+        }
         std::string label = noteForRow(virtualPos);
-        fl_push_clip(x(), ry, w() - 3, rowHeight);
-        accidentalText::draw(label.c_str(), x(), ry, w() - 3, rowHeight,
+        const int   nameW = tuning.isTwelveTet() ? w() - 3 : w() - 3 - kRatioColW - kRatioGap;
+        fl_push_clip(x(), ry, nameW, rowHeight);
+        accidentalText::draw(label.c_str(), x(), ry, nameW, rowHeight,
                              FL_ALIGN_RIGHT, FL_WHITE, font, fontSize);
         fl_pop_clip();
+        if (!tuning.isTwelveTet()) {
+            const std::string ratio = ratioForRow(virtualPos);
+            if (!ratio.empty()) {
+                fl_font(font, fontSize);
+                fl_color(ratioCol);
+                fl_push_clip(x() + nameW + kRatioGap, ry, kRatioColW, rowHeight);
+                fl_draw(ratio.c_str(), x() + nameW + kRatioGap, ry, kRatioColW, rowHeight,
+                        FL_ALIGN_LEFT);
+                fl_pop_clip();
+            }
+        }
     }
 
 }

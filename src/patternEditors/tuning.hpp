@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <cstdlib>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -186,6 +188,69 @@ inline double tuningTonePitch(const Tuning& t, int rootPitch, int n)
     const double anchorCents = tuningToneCents(t, tuningAnchorGroup(t) * tuningGroupSteps(t));
     return tuningRootMidi0(rootPitch) + 12.0 * tuningBaseOctave(t)
          + (tuningToneCents(t, n) - anchorCents) / 100.0;
+}
+
+// A simple whole-number frequency ratio, p/q in lowest terms; q == 0 for none.
+struct SimpleRatio {
+    int p = 0, q = 0;
+    explicit operator bool() const { return q > 0; }
+};
+
+// What counts as simple: both terms at most 16, their product at most 128. That
+// admits 3/2, 7/4, 11/8, 13/8, 15/8 and 10/9, but not 16/15 or 13/11.
+inline constexpr int kMaxRatioTerm    = 16;
+inline constexpr int kMaxRatioProduct = 128;
+
+inline double ratioCents(int p, int q) { return 1200.0 * std::log2(double(p) / q); }
+
+// The simplest ratio above 1/1 within tolCents of an interval: the one with the
+// smallest p * q, the nearer of two equally simple ones.
+inline SimpleRatio simpleRatioNear(double cents, double tolCents)
+{
+    SimpleRatio best;
+    int    bestProduct = INT_MAX;
+    double bestErr     = 0.0;
+    for (int q = 1; q <= kMaxRatioTerm; ++q)
+        for (int p = q + 1; p <= kMaxRatioTerm && p * q <= kMaxRatioProduct; ++p) {
+            if (std::gcd(p, q) != 1) continue;
+            const double err = std::fabs(ratioCents(p, q) - cents);
+            if (err > tolCents) continue;
+            if (p * q < bestProduct || (p * q == bestProduct && err < bestErr)) {
+                best = {p, q};
+                bestProduct = p * q;
+                bestErr = err;
+            }
+        }
+    return best;
+}
+
+// How near a step must be to a simple ratio to be labelled with it. Wide enough
+// for the approximations each tuning is known by (31-EDO's fifth, 5.2 cents flat;
+// Bohlen-Pierce's 5/3 and 9/5, 6.5), not for 12-TET's thirds (14 cents out).
+inline constexpr double kRatioMatchCents = 7.5;
+
+// The simple ratio tone n makes with the root, if it is near one. The interval is
+// taken within the tuning's period when that is itself a simple ratio (an octave,
+// Bohlen-Pierce's 3/1 tritave), measured up from the start of the note's group,
+// which is then the root or one of its repeats. A tuning without such a period
+// (the Carlos scales) is taken within the octave above the root, the root being
+// where the base octave pins it. The root itself and its repeats have none.
+inline SimpleRatio tuningRootRatio(const Tuning& t, int rootPitch, int n)
+{
+    const int    size   = tuningGroupSteps(t);
+    const double period = tuningToneCents(t, size);
+    double interval, range;
+    if (simpleRatioNear(period, 0.5)) {
+        interval = tuningToneCents(t, n) - tuningToneCents(t, (n / size) * size);
+        range    = period;
+    } else {
+        const double root = tuningRootMidi0(rootPitch) + 12.0 * tuningBaseOctave(t);
+        interval = std::fmod((tuningTonePitch(t, rootPitch, n) - root) * 100.0, 1200.0);
+        if (interval < 0.0) interval += 1200.0;
+        range = 1200.0;
+    }
+    if (interval < kRatioMatchCents || interval > range - kRatioMatchCents) return {};
+    return simpleRatioNear(interval, kRatioMatchCents);
 }
 
 // Parse the text of a Scala .scl file. On success fills `out` (kind Scale, named by

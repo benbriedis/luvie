@@ -160,6 +160,36 @@ void noteMatching()
     check(!signAt("Mixolydian", 2) && !signAt("Bebop", 2), "letters stay letters");
 }
 
+void rootRatios()
+{
+    printf("ratios to the root\n");
+    auto ratio = [](const Tuning& t, int n) {
+        const SimpleRatio r = tuningRootRatio(t, 0, n);
+        return r ? std::to_string(r.p) + "/" + std::to_string(r.q) : std::string("-");
+    };
+    check(simpleRatioNear(701.955, 1.0).p == 3 && simpleRatioNear(386.3, 1.0).p == 5,
+          "the search finds 3/2 and 5/4");
+    check(!simpleRatioNear(ratioCents(16, 15), 1.0), "16/15 is not simple enough");
+    check(simpleRatioNear(1200.0 * std::log2(1.5) + 4.0, 5.0).p == 3, "within the tolerance counts");
+
+    const Tuning edo12 = edoTuning(12);
+    check(ratio(edo12, 7) == "3/2" && ratio(edo12, 5) == "4/3" && ratio(edo12, 4) == "-",
+          "12 steps: the fifth and fourth, not the 14-cent-sharp third");
+    const Tuning edo31 = tuningFromBuiltin(builtinTunings[4]);
+    check(ratio(edo31, 10) == "5/4" && ratio(edo31, 18) == "3/2" && ratio(edo31, 25) == "7/4",
+          "31-EDO: 5/4, 3/2 and 7/4");
+    check(ratio(edo31, 31 * 4) == "-" && ratio(edo31, 31 * 4 + 18) == "3/2",
+          "the root has none, and every octave of it the same");
+    const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
+    check(ratio(bp, 3) == "9/7" && ratio(bp, 4) == "7/5" && ratio(bp, 6) == "5/3" &&
+          ratio(bp, 10) == "7/3" && ratio(bp, 13 + 3) == "9/7",
+          "Bohlen-Pierce: its known ratios, within the tritave");
+    const Tuning gamma = tuningFromBuiltin(builtinTunings[10]);
+    const int g0 = tuningAnchorGroup(gamma) * 34;
+    check(ratio(gamma, g0 + 20) == "3/2" && ratio(gamma, g0 + 11) == "5/4",
+          "Carlos gamma: from the root at its base octave");
+}
+
 void umpEncoding()
 {
     printf("UMP encoding\n");
@@ -395,6 +425,7 @@ int main(int argc, char** argv)
     tuningMaths();
     sclParsing();
     noteMatching();
+    rootRatios();
     umpEncoding();
     AppState base;
     if (argc < 2 || !loadFixture(argv[1], base)) {

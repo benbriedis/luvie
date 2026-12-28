@@ -18,6 +18,12 @@ std::string noteName(int n, int rootPitch, int chordIndex, bool useSharp);
 std::string tuningNoteMatch(double pitch, bool useSharp);
 
 class HarmonyLabels : public Fl_Widget {
+public:
+    // A tuned pattern's ratio column, and the gap before it.
+    static constexpr int kRatioColW  = 28;
+    static constexpr int kRatioGap   = 6;
+    static constexpr int kStepIndent = 4;   // the step number, from the left edge
+private:
     int              numRows;
     int              rowHeight;
     int              rootPitch      = 0;
@@ -32,7 +38,9 @@ class HarmonyLabels : public Fl_Widget {
     Tuning           tuning;                  // not 12-TET: rows are the tuning's steps
 
     int         computeTotalTones() const;
+    int         toneForRow(int virtualPos) const;   // tone index; -1 for none
     std::string noteForRow(int virtualPos) const;
+    std::string ratioForRow(int virtualPos) const;  // "3/2", or "" (tuned only)
     std::string toneName(int n) const;   // tone index -> label
     double      tonePitch(int n) const;  // tone index -> fractional MIDI note
     int         midiForRow(int r) const;
