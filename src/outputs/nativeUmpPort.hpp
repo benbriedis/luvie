@@ -12,7 +12,8 @@ namespace libremidi { class midi_out; }
 
 // A "Native MIDI 2" output: a virtual MIDI 2.0 (UMP) port on the platform's own MIDI
 // layer, made with libremidi. On Linux that is the ALSA sequencer, the way StageHand
-// and other MIDI 2.0 programs take MIDI 2.0 from outside.
+// and other MIDI 2.0 programs take MIDI 2.0 from outside; on macOS it is a CoreMIDI
+// virtual source created for the MIDI 2.0 protocol.
 //
 // Luvie's engines speak MIDI 1.0 bytes plus a note-on's exact pitch; this port turns
 // each message into a MIDI 2.0 packet with ump::Translator, as a Jack MIDI 2 port does
@@ -21,7 +22,7 @@ namespace libremidi { class midi_out; }
 // Like RtMidiPort it is sent to from two threads, the MidiScheduler's sender
 // (playback, at each message's due time) and the UI thread (auditioning, program
 // changes), neither of them real-time, so a plain mutex guards the translator and
-// the libremidi port. If the system has no MIDI 2.0 sequencer (a kernel before 6.5,
+// the libremidi port. If the system has no MIDI 2.0 layer (a kernel before 6.5,
 // alsa-lib before 1.2.10) the port fails: ok() is false and why() says so.
 class NativeUmpPort : public Port {
 public:

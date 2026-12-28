@@ -124,13 +124,15 @@ FetchContent_Declare(rtmidi
 
 # libremidi — the "Native MIDI 2" output ports (outputs/nativeUmpPort.cpp): virtual
 # MIDI 2.0 (UMP) outputs on the platform's own MIDI layer, which RtMidi cannot make.
-# Linux only for now, through the ALSA sequencer's UMP support (kernel 6.5+, alsa-lib
-# 1.2.10+), which libremidi loads at runtime rather than linking. Only that backend is
-# wanted: JACK MIDI is our own engine's, and libremidi's PipeWire, network and
+# On Linux through the ALSA sequencer's UMP support (kernel 6.5+, alsa-lib 1.2.10+),
+# which libremidi loads at runtime rather than linking; on macOS through CoreMIDI's
+# MIDI 2.0 sources (macOS 11+, which is already the deployment target), linking the
+# CoreMIDI, CoreAudio and CoreFoundation frameworks. Only those backends are wanted:
+# JACK MIDI is our own engine's, and libremidi's PipeWire, network and
 # computer-keyboard backends would add clients or dependencies for nothing. MIT/BSD.
-# Fetched on Linux only until the macOS (CoreMIDI) and Windows (MIDI Services) ports
-# follow; elsewhere the port type is simply unavailable (LUVIE_HAVE_NATIVE_UMP).
-if(UNIX AND NOT APPLE)
+# Not fetched on Windows until the MIDI Services port follows; there the port type is
+# simply unavailable (LUVIE_HAVE_NATIVE_UMP).
+if(UNIX)
     set(LUVIE_NATIVE_UMP ON)
 else()
     set(LUVIE_NATIVE_UMP OFF)

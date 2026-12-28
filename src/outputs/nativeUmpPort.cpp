@@ -14,12 +14,19 @@ namespace {
 constexpr libremidi::API kApi = libremidi::API::ALSA_SEQ_UMP;
 constexpr const char*    kMissing =
     "this system's ALSA has no MIDI 2.0 sequencer (needs Linux 6.5+ and alsa-lib 1.2.10+)";
+#elif defined(__APPLE__)
+constexpr libremidi::API kApi = libremidi::API::COREMIDI_UMP;
+constexpr const char*    kMissing = "this system's CoreMIDI has no MIDI 2.0 support (needs macOS 11+)";
 #endif
 
 libremidi::output_api_configuration apiConfig()
 {
 #if defined(__linux__)
     libremidi::alsa_seq_ump::output_configuration c;
+    c.client_name = "luvie";
+    return c;
+#elif defined(__APPLE__)
+    libremidi::coremidi_ump::output_configuration c;
     c.client_name = "luvie";
     return c;
 #endif
@@ -55,7 +62,17 @@ void NativeUmpPort::rename(const std::string& n)
 {
     name_ = n;
     std::lock_guard<std::mutex> lk(sendMutex_);
-    if (out_) out_->set_port_name(n);   // in place, so connections survive
+    if (!out_) return;
+    // In place where the system can (ALSA), so connections survive. CoreMIDI's
+    // libremidi backend cannot rename a source, so there the port is remade under the
+    // new name, and whatever was listening to it has to reconnect.
+    if (out_->set_port_name(n) == stdx::error{}) return;
+    out_->close_port();
+    if (out_->open_virtual_port(n) != stdx::error{}) {
+        why_ = "the MIDI 2.0 port could not be remade under its new name";
+        fprintf(stderr, "NativeUmpPort: could not reopen '%s': %s\n", n.c_str(), why_.c_str());
+        out_.reset();
+    }
 }
 
 void NativeUmpPort::send(const uint8_t* msg, int len, int32_t pitch79)

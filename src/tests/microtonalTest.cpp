@@ -510,7 +510,12 @@ void nativeUmpOutput()
     }
     libremidi::observer_configuration oc;
     oc.track_virtual = true;   // by default only hardware ports are listed
-    libremidi::observer obs{oc, libremidi::alsa_seq_ump::observer_configuration{}};
+#if defined(__APPLE__)
+    using Backend = libremidi::coremidi_ump::backend;
+#else
+    using Backend = libremidi::alsa_seq_ump::backend;
+#endif
+    libremidi::observer obs{oc, Backend::midi_observer_configuration{}};
     const libremidi::input_port* src = nullptr;
     const auto ports = obs.get_input_ports();
     for (const auto& p : ports)
@@ -528,7 +533,7 @@ void nativeUmpOutput()
         got.push_back(u.data[1]);
         cv.notify_all();
     };
-    libremidi::midi_in in{conf, libremidi::alsa_seq_ump::input_configuration{}};
+    libremidi::midi_in in{conf, Backend::midi_in_configuration{}};
     check(in.open_port(*src) == stdx::error{}, "a listener connects to it");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
@@ -540,6 +545,14 @@ void nativeUmpOutput()
     const ump::Packet want = ump::noteOn(2, 60, 100, p79);
     check(got.size() >= 2 && got[0] == want.w[0] && got[1] == want.w[1],
           "a note arrives as a MIDI 2.0 note-on carrying its exact pitch");
+    lk.unlock();
+
+    port.rename("luvie-test-renamed");
+    check(port.ok(), "the port survives a rename");
+    bool renamed = false;
+    for (const auto& p : obs.get_input_ports())
+        if (p.port_name.find("luvie-test-renamed") != std::string::npos) renamed = true;
+    check(renamed, "the port shows up under its new name");
 #endif
 }
 
