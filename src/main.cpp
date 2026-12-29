@@ -91,7 +91,6 @@ static int luvieMain(int argc, char **argv) {
        (GDI), so there is nothing to choose between — and setenv is POSIX. */
     setenv("FLTK_BACKEND", "x11", 0);
 #endif
-    uiFont::install();   // before anything is drawn
 
     bool  verbose = false;
     bool  testMode = false;
@@ -150,6 +149,11 @@ static int luvieMain(int argc, char **argv) {
                 "(\"%s\").\n", projectPath.c_str());
         return 1;
     }
+
+    // Before anything is drawn, but after the arguments: setting a font opens the
+    // display, and --version and --help must work without one (the package test
+    // runs `luvie --version` with no display).
+    uiFont::install();
 
     // Match the WM_CLASS to luvie.desktop so the desktop/dock shows the Luvie
     // icon for our windows (and drops it when the window is hidden under NSM).
