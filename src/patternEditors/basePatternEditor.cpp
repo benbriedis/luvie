@@ -337,6 +337,10 @@ void BasePatternEditor::relayout()
     const int lw           = labelsWidth();
     const int visibleGridW = std::max(1, bw - scrollbarW - lw);
     const int rowH         = gridRowHeight();
+    // The ruler's grid area starts where the grid does. The labels can change width
+    // (a tuned harmony pattern adds a column), so this follows them; set once in the
+    // constructor, the ruler's playhead triangle was left behind the grid's line.
+    rulerOffsetX = scrollbarW + lw;
 
     // Reserve the horizontal-scrollbar strip only when it is actually shown
     // (i.e. the columns overflow the visible width). When the pattern fits, the
