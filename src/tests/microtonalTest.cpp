@@ -9,6 +9,8 @@
 //   - The .scl parser reads cents, ratios and integers, and rejects bad files.
 //   - The UMP encoder's packets match ones worked out by hand from the spec.
 //   - A pattern's tuning, and a port's MIDI 2.0 flag, survive a save and load.
+//   - The song's custom scales: importing, refusing a duplicate, renaming a clash,
+//     removing, undo, and a save and load.
 //   - The engine sends a tuned note's exact pitch to a MIDI 2.0 port, gives two
 //     notes that round to the same key different keys there, and leaves a MIDI 1.0
 //     port's output as it always was.
@@ -558,6 +560,40 @@ void nativeUmpOutput()
 #endif
 }
 
+void customScales(const AppState& base)
+{
+    printf("custom scales\n");
+    ObservableSong song(120.0f, 4, 4);
+    Tuning a, b, a2;
+    std::string err;
+    parseScl("Ptolemy\n3\n9/8\n5/4\n2/1\n", "f", a, err);
+    parseScl("Ptolemy\n2\n300.0\n3/1\n", "f", b, err);   // same name, another scale
+    a2 = a;
+    a2.baseOctave = 2;
+    check(song.addCustomScale(a) == 0, "a scale is imported");
+    check(song.addCustomScale(a2) < 0, "the same scale again is refused");
+    check(song.addCustomScale(b) == 1, "another scale is imported");
+    const auto& scales = song.get().customScales;
+    check(scales.size() == 2 && scales[0].name == "Ptolemy" && scales[1].name == "Ptolemy (2)",
+          "a clashing name gets a number");
+    check(sameScale(scales[0], a2), "a scale matches its own import, whatever its octave");
+    song.removeCustomScale(0);
+    check(scales.size() == 1 && scales[0].name == "Ptolemy (2)", "a scale is removed");
+    song.undo();
+    check(scales.size() == 2 && scales[0].name == "Ptolemy", "and the removal undone");
+
+    AppState st = base, back;
+    st.timeline.customScales = scales;
+    check(appStateFromJsonString(appStateToJsonString(st), back) &&
+          back.timeline.customScales.size() == 2 &&
+          sameScale(back.timeline.customScales[0], scales[0]) &&
+          sameScale(back.timeline.customScales[1], scales[1]),
+          "the song's scales survive a save and load");
+    AppState none;
+    check(appStateFromJsonString(appStateToJsonString(base), none) &&
+          none.timeline.customScales.empty(), "a song with none loads with none");
+}
+
 int main(int argc, char** argv)
 {
     tuningMaths();
@@ -573,6 +609,7 @@ int main(int argc, char** argv)
         return 2;
     }
     roundTrip(base);
+    customScales(base);
     tuningConversion(base);
     engineOutput(base);
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);

@@ -42,6 +42,7 @@
 #include "transportOverlay.hpp"
 #include "keyBindingsOverlay.hpp"
 #include "themesOverlay.hpp"
+#include "customScalesOverlay.hpp"
 #include "startupOverlay.hpp"
 #include "paramDotPopup.hpp"
 #include "paramDefPopup.hpp"
@@ -432,6 +433,9 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     settingsPop->onOutputs   = [this] { outputsCb  (nullptr, this); };
     settingsPop->onKeyBindings = [this] { keyBindingsCb(nullptr, this); };
     settingsPop->onThemes      = [this] { themesCb     (nullptr, this); };
+    settingsPop->onCustomScales = [this] {
+        if (customScalesOverlay) customScalesOverlay->show();
+    };
 
     // ---- Song Editor tab ----
     auto* tab1 = new Fl_Group(0, off + tabBarH, winW, tabsH - tabBarH, "Song Editor");
@@ -1279,6 +1283,16 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         themesOverlay = new ThemesOverlay(om, oy, winW - 2*om, window->h() - oy - om);
         window->add(themesOverlay);
         window->registerPopup(themesOverlay);
+    }
+
+    // Custom scales overlay — same footprint again.
+    {
+        const int oy = 20;
+        const int om = 20;
+        customScalesOverlay = new CustomScalesOverlay(om, oy, winW - 2*om,
+                                                      window->h() - oy - om, song);
+        window->add(customScalesOverlay);
+        window->registerPopup(customScalesOverlay);
     }
 
     // New-project startup dialog — centred over the main window. main() shows it

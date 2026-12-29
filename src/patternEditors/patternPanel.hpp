@@ -322,7 +322,8 @@ public:
     static constexpr intptr_t kTuningItemBase = 100000;   // + builtinTunings index
     static constexpr intptr_t kCustomTuningItem = 200000; // customTuning_
     static constexpr intptr_t kNewEdoItem       = 200001; // asks for N
-    static constexpr intptr_t kImportSclItem    = 200002; // asks for a file
+    static constexpr intptr_t kNoCustomScalesItem = 200002; // greyed hint, never picked
+    static constexpr intptr_t kCustomScaleBase  = 300000; // + Timeline::customScales index
 
     std::string chordHash() const {
         const Fl_Menu_Item* m = harmonyControls.chordSec.chordChoice.mvalue();
@@ -342,6 +343,11 @@ public:
             t = tuningFromBuiltin(builtinTunings[idx - kTuningItemBase]);
         else if (idx == kCustomTuningItem)
             t = customTuning_;
+        else if (idx >= kCustomScaleBase && pattern) {
+            const auto& scales = pattern->get().customScales;
+            if (idx - kCustomScaleBase < (intptr_t)scales.size())
+                t = scales[idx - kCustomScaleBase];
+        }
         t.baseOctave = tuningRepeatsAtOctave(t) ? 4 : baseOctave();
         return t;
     }

@@ -83,6 +83,17 @@ Choose 'Themes' from the Settings Menu to change the colour of the UI. 'Light' i
 default, while 'Dark' is loosely modelled on Ardour's default theme. The new theme takes
 effect immediately. The choice isn't remembered, so Luvie always starts in 'Light'.
 
+## Custom scales
+
+Choose 'Custom scales' from the Settings Menu to import scales from Scala (.scl)
+files, a format with thousands of tunings freely available. The overlay lists the
+scales the project has, each with its number of steps and the interval it repeats at,
+and removes them. Harmony patterns offer them in their scale menu, under 'Custom'.
+
+The scales are saved with the project. A pattern keeps its own copy of the scale it
+uses, so removing a scale from the list leaves its patterns as they are; the pattern's
+scale menu still shows it under 'Custom'.
+
 ## Export and import
 
 So you started a project in Carla and now decide you want to move over to Ardour? Or maybe as a standalone?

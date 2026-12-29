@@ -10,11 +10,8 @@
 #include "luvieDebug.hpp"
 #include "timeSigSection.hpp"   // the Loop Editor's; its constructor lives here
 #include <cstdio>
-#include <fstream>
-#include <sstream>
 #include <FL/Fl.H>
 #include <FL/fl_ask.H>
-#include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_draw.H>
 #include <FL/Fl_Window.H>
 #include <algorithm>
@@ -682,6 +679,7 @@ void PatternPanel::populateChordChoice()
             for (char c : n) {
                 if (c == '/') out += "\\/";
                 else if (c == '&') out += "&&";
+                else if (c == '\\') out += "\\\\";
                 else out += c;
             }
             return out;
@@ -692,11 +690,29 @@ void PatternPanel::populateChordChoice()
             const std::string path = std::string(b.submenu ? b.submenu : "Microtonal") + "/";
             cc.add((path + b.name).c_str(), 0, nullptr, (void*)(kTuningItemBase + i));
         }
-        if (!customTuning_.isTwelveTet())
+        const bool customIsScale = customTuning_.kind == Tuning::Kind::Scale;
+        if (!customTuning_.isTwelveTet() && !customIsScale)
             cc.add(("Microtonal/" + menuName(customTuning_.name)).c_str(), 0, nullptr,
                    (void*)kCustomTuningItem);
         cc.add("Microtonal/Other EDO\u2026", 0, nullptr, (void*)kNewEdoItem);
-        cc.add("Microtonal/Import .scl\u2026", 0, nullptr, (void*)kImportSclItem);
+
+        // The song's imported scales (Settings > Custom scales), then a scale this
+        // pattern has that the song no longer lists.
+        const auto& scales = pattern ? pattern->get().customScales : std::vector<Tuning>{};
+        bool nameTaken = false;
+        for (int i = 0; i < (int)scales.size(); ++i) {
+            cc.add(("Custom/" + menuName(scales[i].name)).c_str(), 0, nullptr,
+                   (void*)(kCustomScaleBase + i));
+            nameTaken = nameTaken || scales[i].name == customTuning_.name;
+        }
+        if (customIsScale) {
+            std::string name = menuName(customTuning_.name);
+            if (nameTaken) name += " (this pattern's)";
+            cc.add(("Custom/" + name).c_str(), 0, nullptr, (void*)kCustomTuningItem);
+        }
+        if (scales.empty() && !customIsScale)
+            cc.add("Custom/None yet: Settings \u203a Custom scales", 0, nullptr,
+                   (void*)kNoCustomScalesItem, FL_MENU_INACTIVE);
     }
     cc.styleItems();
     cc.value(firstChordItem(cc));
@@ -719,8 +735,8 @@ void PatternPanel::selectChordItem(intptr_t data)
     }
 }
 
-// A pick from the chord/scale menu. The two items that ask for more (another EDO,
-// a .scl file) do so here; cancelling either puts the menu back as it was.
+// A pick from the chord/scale menu. The item that asks for more (another EDO) does
+// so here; cancelling puts the menu back as it was.
 void PatternPanel::chordChoicePicked()
 {
     auto& cc = harmonyControls.chordSec.chordChoice;
@@ -734,30 +750,6 @@ void PatternPanel::chordChoicePicked()
         const int n = in ? std::atoi(in) : 0;
         if (n < 1 || n > 127) { restore(); return; }
         customTuning_ = edoTuning(n);
-        populateChordChoice();
-        selectChordItem(kCustomTuningItem);
-    } else if (data == kImportSclItem) {
-        Fl_Native_File_Chooser fc;
-        fc.title("Import a Scala scale");
-        fc.type(Fl_Native_File_Chooser::BROWSE_FILE);
-        fc.filter("Scala scale\t*.scl");
-        if (fc.show() != 0 || !fc.filename()) { restore(); return; }
-        const std::string path = fc.filename();
-        std::ifstream f(path, std::ios::binary);
-        std::stringstream text;
-        text << f.rdbuf();
-        std::string base = path.substr(path.find_last_of("/\\") + 1);
-        if (base.size() > 4 && base.compare(base.size() - 4, 4, ".scl") == 0)
-            base.resize(base.size() - 4);
-        Tuning t;
-        std::string err;
-        if (!f || !parseScl(text.str(), base, t, err)) {
-            fl_alert("Could not read %s:\n%s", path.c_str(),
-                     err.empty() ? "the file could not be opened." : err.c_str());
-            restore();
-            return;
-        }
-        customTuning_ = std::move(t);
         populateChordChoice();
         selectChordItem(kCustomTuningItem);
     } else {
@@ -778,12 +770,20 @@ void PatternPanel::setParams(int root, std::string_view chordHash, bool sharp,
     showScale = !tuning.isTwelveTet() || chordDefs[chord].isScale;
     harmonyControls.chordSec.chordScaleBtn.set(!showScale);
     const int builtin = builtinTuningIndex(tuning);
-    if (!tuning.isTwelveTet() && builtin < 0) customTuning_ = tuning;
+    // One of the song's imported scales, if the pattern's tuning is one of them.
+    int songScale = -1;
+    if (pattern && !tuning.isTwelveTet() && builtin < 0) {
+        const auto& scales = pattern->get().customScales;
+        for (int i = 0; i < (int)scales.size() && songScale < 0; ++i)
+            if (sameScale(scales[i], tuning)) songScale = i;
+    }
+    if (!tuning.isTwelveTet() && builtin < 0 && songScale < 0) customTuning_ = tuning;
     populateChordChoice();
     // Select the menu item whose user_data carries this chordDefs index, or the
     // pattern's tuning.
     if (tuning.isTwelveTet())  selectChordItem(chord);
     else if (builtin >= 0)     selectChordItem(kTuningItemBase + builtin);
+    else if (songScale >= 0)   selectChordItem(kCustomScaleBase + songScale);
     else                       selectChordItem(kCustomTuningItem);
     // An octave-repeating tuning has no octave of its own, so the choice keeps
     // the last one picked, ready for the next tuning that needs one.

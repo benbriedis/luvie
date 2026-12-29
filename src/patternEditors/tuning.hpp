@@ -8,6 +8,7 @@
 #include <cmath>
 #include <climits>
 #include <cstdlib>
+#include <fstream>
 #include <numeric>
 #include <sstream>
 #include <string>
@@ -383,6 +384,27 @@ inline bool parseScl(std::string_view text, const std::string& fallbackName,
     out.cents      = std::move(cents);
     out.groupSteps = (int)out.cents.size();
     return true;
+}
+
+// Reads and parses a .scl file. The file's name, less its extension, names a scale
+// whose description line is empty.
+inline bool loadSclFile(const std::string& path, Tuning& out, std::string& err)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) { err = "the file could not be opened."; return false; }
+    std::stringstream text;
+    text << f.rdbuf();
+    std::string base = path.substr(path.find_last_of("/\\") + 1);
+    if (base.size() > 4 && base.compare(base.size() - 4, 4, ".scl") == 0)
+        base.resize(base.size() - 4);
+    return parseScl(text.str(), base, out, err);
+}
+
+// Whether two tunings are the same scale, whatever octave each is set to.
+inline bool sameScale(const Tuning& a, const Tuning& b)
+{
+    return a.kind == b.kind && a.hash == b.hash && a.name == b.name &&
+           a.stepCents == b.stepCents && a.groupSteps == b.groupSteps && a.cents == b.cents;
 }
 
 #endif

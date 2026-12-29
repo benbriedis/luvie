@@ -1053,6 +1053,33 @@ void ObservableSong::renameInstrument(int instrId, std::string name)
         if (i.id == instrId) { i.name = std::move(name); notify(); return; }
 }
 
+int ObservableSong::addCustomScale(Tuning t)
+{
+    auto& scales = data.customScales;
+    for (int i = 0; i < (int)scales.size(); ++i)
+        if (scales[i].cents == t.cents && scales[i].kind == t.kind &&
+            scales[i].stepCents == t.stepCents && scales[i].groupSteps == t.groupSteps)
+            return -1;
+    t.baseOctave = 4;
+    const std::string base = t.name;
+    for (int n = 2;; ++n) {
+        bool taken = false;
+        for (const auto& s : scales) taken = taken || s.name == t.name;
+        if (!taken) break;
+        t.name = base + " (" + std::to_string(n) + ")";
+    }
+    scales.push_back(std::move(t));
+    notify();
+    return (int)scales.size() - 1;
+}
+
+void ObservableSong::removeCustomScale(int index)
+{
+    if (index < 0 || index >= (int)data.customScales.size()) return;
+    data.customScales.erase(data.customScales.begin() + index);
+    notify();
+}
+
 void ObservableSong::removeInstrument(int instrId)
 {
     data.instruments.erase(

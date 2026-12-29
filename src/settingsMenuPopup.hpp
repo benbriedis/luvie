@@ -29,10 +29,11 @@ public:
     std::function<void()> onOutputs;
     std::function<void()> onKeyBindings;
     std::function<void()> onThemes;
+    std::function<void()> onCustomScales;
 
     static constexpr int dividerH = 9;
 
-    SettingsMenuPopup() : ContextMenuPopup(popW, 7 * btnH + dividerH + 2) {
+    SettingsMenuPopup() : ContextMenuPopup(popW, 8 * btnH + dividerH + 2) {
         saveAsBtn         = addItem(0, "Save As");
         auto* importBtn   = addItem(1, "Import");
         auto* exportBtn   = addItem(2, "Export");
@@ -40,11 +41,13 @@ public:
         auto* outputsBtn  = addItem(4, "Instruments and I/O");
         auto* keysBtn     = addItem(5, "Key Bindings");
         auto* themesBtn   = addItem(6, "Themes");
+        auto* scalesBtn   = addItem(7, "Custom scales");
 
         // Separate the file items (Save As/Import/Export) from the view items
-        // (Transport/Outputs/Key Bindings/Themes), as the old menu's divider did: nudge
-        // the view items down by the gap and draw a thin rule through the middle of it.
-        for (auto* b : {transportBtn, outputsBtn, keysBtn, themesBtn})
+        // (Transport/Outputs/Key Bindings/Themes/Custom scales), as the old menu's
+        // divider did: nudge the view items down by the gap and draw a thin rule
+        // through the middle of it.
+        for (auto* b : {transportBtn, outputsBtn, keysBtn, themesBtn, scalesBtn})
             b->position(b->x(), b->y() + dividerH);
         auto* divider = new Fl_Box(1, 1 + 3 * btnH + dividerH / 2, popW - 2, 1);
         divider->box(FL_FLAT_BOX);
@@ -70,6 +73,9 @@ public:
         }, this);
         themesBtn->callback([](Fl_Widget*, void* d) {
             auto* s = static_cast<SettingsMenuPopup*>(d); s->pick(s->onThemes);
+        }, this);
+        scalesBtn->callback([](Fl_Widget*, void* d) {
+            auto* s = static_cast<SettingsMenuPopup*>(d); s->pick(s->onCustomScales);
         }, this);
 
         end();

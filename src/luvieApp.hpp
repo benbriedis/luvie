@@ -48,6 +48,7 @@ class OutputsOverlay;
 class TransportOverlay;
 class KeyBindingsOverlay;
 class ThemesOverlay;
+class CustomScalesOverlay;
 class StartupOverlay;
 
 // Builds and wires the shared Luvie UI layout (tabs, editors, transport bar, popups).
@@ -242,6 +243,7 @@ public:
     TransportOverlay*  transportOverlay = nullptr;
     KeyBindingsOverlay* keyBindingsOverlay = nullptr;
     ThemesOverlay*     themesOverlay = nullptr;
+    CustomScalesOverlay* customScalesOverlay = nullptr;
     StartupOverlay*    startupOverlay = nullptr;
 
     // ── MIDI input routing ───────────────────────────────────────────────────

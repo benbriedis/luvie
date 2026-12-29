@@ -227,6 +227,11 @@ public:
     int  addInstrument(std::string name, bool isDrum = false);
     void renameInstrument(int instrId, std::string name);
     void removeInstrument(int instrId);
+    // The song's imported scales (Timeline::customScales). Adding returns the
+    // scale's index, or -1 if the song already has it. A name already taken by a
+    // different scale gets a number after it, so each has its own menu entry.
+    int  addCustomScale(Tuning t);
+    void removeCustomScale(int index);
 
     // Track management
     int  addTrack(int instrumentId = 0, int patternId = 0, int atIndex = -1);

@@ -364,6 +364,9 @@ static json timelineToJson(const Timeline& tl) {
     json jloop = json::array();
     for (int id : tl.loopOrder) jloop.push_back(id);
 
+    json jscales = json::array();
+    for (const auto& t : tl.customScales) jscales.push_back(tuningToJson(t));
+
     return {
         {"bpms",               jbpms},
         {"timeSigs",           jsigs},
@@ -373,6 +376,7 @@ static json timelineToJson(const Timeline& tl) {
         {"paramLanes",         jparams},
         {"rowOrder",           jrows},
         {"loopOrder",          jloop},
+        {"customScales",       jscales},
         {"selectedTrackIndex", tl.selectedTrackIndex},
         {"selectedLaneId",     tl.selectedLaneId},
     };
@@ -413,6 +417,11 @@ static Timeline timelineFromJson(const json& j) {
         tl.rowOrder.push_back({jr.at("isTrack").get<bool>() ? RowKind::Lane : RowKind::Param, jr.at("id").get<int>()});
     for (const auto& jl : j.value("loopOrder", json::array()))
         tl.loopOrder.push_back(jl.get<int>());
+    // Absent in files written before scales could be imported into the song.
+    for (const auto& js : j.value("customScales", json::array())) {
+        Tuning t = tuningFromJson(js);
+        if (!t.isTwelveTet()) tl.customScales.push_back(std::move(t));
+    }
     tl.selectedTrackIndex = j.value("selectedTrackIndex", -1);
     tl.selectedLaneId     = j.value("selectedLaneId", -1);
     return tl;
