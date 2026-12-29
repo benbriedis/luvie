@@ -1,0 +1,21 @@
+Backport of upstream FLTK commit 69f83bc7dd98 ("macOS: Fl_Native_File_Chooser
+crashes with item with no path (#1686)", 2026-12-28), so Luvie keeps its FLTK pin
+and gets only this fix.
+
+The macOS native file chooser asks whether to enable each URL in the panel, and
+passed [url path] straight on. An item with no path made that nil, and the
+filename filter then crashed. Luvie's Import and Custom scales use the chooser.
+
+diff --git a/src/Fl_Native_File_Chooser_MAC.mm b/src/Fl_Native_File_Chooser_MAC.mm
+--- a/src/Fl_Native_File_Chooser_MAC.mm
++++ b/src/Fl_Native_File_Chooser_MAC.mm
+@@ -503,7 +503,8 @@ - (BOOL)panel:(id)sender shouldShowFilename:(NSString *)filename
+ }
+ - (BOOL)panel:(id)sender shouldEnableURL:(NSURL *)url
+ {
+-  return [self panel:sender shouldShowFilename:[url path]];
++  NSString *path = [url path];
++  return (path ? [self panel:sender shouldShowFilename:path] : NO);
+ }
+ @end
+ 

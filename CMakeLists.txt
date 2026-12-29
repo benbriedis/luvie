@@ -80,10 +80,11 @@ FetchContent_Declare(fltk
     GIT_REPOSITORY https://github.com/fltk/fltk.git
     # FLTK 1.5 is unreleased (dev/master), so there is no version tag — pin the
     # exact commit. Bump this SHA to move FLTK forward.
-    GIT_TAG        89c116bf5f418e2b9821e4c83052735763a6bf20
+    # 2026-12-23: the end of a quiet spell of fixes, before new Wayland features.
+    GIT_TAG        930b0002dac965befed3709d8172f00e59f91dfd
     # Upstream fixes this pin predates; drop each once the SHA moves past it.
     PATCH_COMMAND  ${CMAKE_COMMAND}
-                   -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/fltk-menu-startup-crash.patch
+                   -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/fltk-mac-file-chooser-crash.patch
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyPatch.cmake
     EXCLUDE_FROM_ALL
 )
