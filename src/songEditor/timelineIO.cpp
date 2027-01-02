@@ -184,7 +184,7 @@ static Pattern patternFromJson(const json& j) {
     p.useSharp     = j.value("useSharp",  false);
     p.divisions    = j.value("divisions",   0);
     p.snapEnabled  = j.value("snapEnabled", true);
-    p.rowLabels    = (RowLabels)std::clamp(j.value("rowLabels", 0), 0, 2);
+    p.rowLabels    = (RowLabels)std::clamp(j.value("rowLabels", 0), 0, 3);
     if (j.contains("tuning")) p.tuning = tuningFromJson(j.at("tuning"));
     if (j.contains("keyMap")) p.keyMap = keyMapFromJson(j.at("keyMap"));
     // Zoom was once stored as an index into the panel's dropdown, which adding

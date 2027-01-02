@@ -4,6 +4,7 @@
 #include "drumPatternEditor.hpp"
 #include "inlineEditDispatch.hpp"
 #include "cursors.hpp"
+#include "modern/accidentalText.hpp"
 #include <FL/Fl.H>
 #include <FL/fl_draw.H>
 #include <algorithm>
@@ -73,8 +74,10 @@ void DrumNoteLabels::draw()
         } else {
             label = std::to_string(midiNote);
         }
-        fl_draw(label.c_str(), x() + 4, ry, w() - 8, rowHeight,
-                FL_ALIGN_LEFT | FL_ALIGN_CENTER | FL_ALIGN_CLIP);
+        fl_push_clip(x() + 4, ry, w() - 8, rowHeight);
+        accidentalText::draw(label.c_str(), x() + 4, ry, w() - 8, rowHeight, FL_ALIGN_LEFT,
+                             FL_WHITE, FL_HELVETICA, 10, accidentalText::typedSignAt);
+        fl_pop_clip();
     }
 }
 
@@ -286,6 +289,24 @@ std::function<void()> DrumPatternEditor::labelsRenameHandler()
     return [this, midiNote, rowY, rowH]() { startDrumLabelEdit(midiNote, rowY, rowH); };
 }
 
+// Right-click "Reset note name": as above, but only on a row that has a name.
+std::function<void()> DrumPatternEditor::labelsResetNameHandler()
+{
+    int midiNote, rowY, rowH;
+    const int instrId = currentInstrumentId();
+    if (!drumLabels.rowAt(Fl::event_y(), midiNote, rowY, rowH)) return {};
+    auto it = allDrumMaps.find(instrId);
+    if (it == allDrumMaps.end() || !it->second.count(midiNote)) return {};
+    return [this, instrId, midiNote]() { changeDrumLabel(instrId, midiNote, ""); };
+}
+
+// The user's own change of a name: shown here, and passed on. Empty clears it.
+void DrumPatternEditor::changeDrumLabel(int instrId, int midiNote, const std::string& label)
+{
+    setDrumLabel(instrId, midiNote, label);
+    if (onDrumLabelChanged) onDrumLabelChanged(instrId, midiNote, label);
+}
+
 void DrumPatternEditor::startDrumLabelEdit(int midiNote, int rowY, int rowH)
 {
     if (editingMidiNote >= 0) commitDrumLabelEdit();
@@ -319,10 +340,7 @@ void DrumPatternEditor::commitDrumLabelEdit()
     drumLabelInput.hide();
 
     int instrId = currentInstrumentId();
-    if (instrId != 0) {
-        setDrumLabel(instrId, note, newLabel);
-        if (onDrumLabelChanged) onDrumLabelChanged(instrId, note, newLabel);
-    }
+    if (instrId != 0) changeDrumLabel(instrId, note, newLabel);
     redraw();
 }
 
@@ -338,7 +356,7 @@ void DrumPatternEditor::cancelDrumLabelEdit()
 void DrumPatternEditor::applyCurrentDrumMap()
 {
     // The pattern on screen: the selected lane's, as the editors and the
-    // label menu's row label toggle use.
+    // label menu use.
     const Pattern* pat = nullptr;
     if (pattern) {
         int patId = pattern->get().patternIdForSelectedLane();
@@ -348,7 +366,7 @@ void DrumPatternEditor::applyCurrentDrumMap()
     if (!pat) { drumLabels.setDrumMap({}); drumLabels.setFallbackNoteNames(false); return; }
     auto mit = allDrumMaps.find(pat->instrumentId);
     drumLabels.setDrumMap(mit != allDrumMaps.end() ? mit->second : std::map<int, std::string>{});
-    drumLabels.setFallbackNoteNames(patternShowsNoteNames(*pat));
+    drumLabels.setFallbackNoteNames(patternRowLabels(*pat) == RowLabels::NoteNames);
 }
 
 void DrumPatternEditor::setGridPattern(int patId)

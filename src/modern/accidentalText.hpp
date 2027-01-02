@@ -30,25 +30,7 @@ inline const char* kSharpSvg =
 inline const char* kFlatSvg =
 	R"SVG(<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="133.82 0 248.45 512"><path d="M 195.896,214.712 V 0 l -62.08016,0 v 512 c 0,0 165.83116,-50.606 231.62416,-162.99 C 424.052,248.893 320.385,139.024 195.896,214.712 Z m 115.95907,83.28527 C 305.48507,380.82027 195.849,429.593 195.849,429.593 v -156.27 c 39.058,-34.183 120.89207,-38.79473 116.00607,24.67427 z"/></svg>)SVG";
 
-// The quarter-tone signs. A half sharp is a sharp with one upright instead of
-// two, a sharp and a half one with three (src/icons/halfSharp.svg and
-// sesquiSharp.svg). A half flat is the flat reversed, and a flat and a half a
-// reversed flat and a flat back to back on one stem; both are made here from
-// kFlatSvg rather than kept as copies of their own.
-inline const char* kHalfSharpSvg =
-	R"SVG(<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 200 491"><path d="M78 20H122V470H78Z M0 175L200 135V215L0 255Z M0 315L200 275V355L0 395Z"/></svg>)SVG";
-
-inline const char* kSesquiSharpSvg =
-	R"SVG(<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 540 491"><path d="M40 20H100V470H40Z M240 20H300V470H240Z M440 20H500V470H440Z M0 190L540 82V172L0 280Z M0 330L540 222V312L0 420Z"/></svg>)SVG";
-
-inline const char* kSesquiFlatSvg =
-	R"SVG(<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="-52.55 0 434.82 512"><path d="M 195.896,214.712 V 0 l -62.08016,0 v 512 c 0,0 165.83116,-50.606 231.62416,-162.99 C 424.052,248.893 320.385,139.024 195.896,214.712 Z m 115.95907,83.28527 C 305.48507,380.82027 195.849,429.593 195.849,429.593 v -156.27 c 39.058,-34.183 120.89207,-38.79473 116.00607,24.67427 z"/><path transform="translate(329.72,0) scale(-1,1)" d="M 195.896,214.712 V 0 l -62.08016,0 v 512 c 0,0 165.83116,-50.606 231.62416,-162.99 C 424.052,248.893 320.385,139.024 195.896,214.712 Z m 115.95907,83.28527 C 305.48507,380.82027 195.849,429.593 195.849,429.593 v -156.27 c 39.058,-34.183 120.89207,-38.79473 116.00607,24.67427 z"/></svg>)SVG";
-
-inline const char* kHalfFlatSvg =
-	R"SVG(<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="-382.27 0 248.45 512"><path transform="scale(-1,1)" d="M 195.896,214.712 V 0 l -62.08016,0 v 512 c 0,0 165.83116,-50.606 231.62416,-162.99 C 424.052,248.893 320.385,139.024 195.896,214.712 Z m 115.95907,83.28527 C 305.48507,380.82027 195.849,429.593 195.849,429.593 v -156.27 c 39.058,-34.183 120.89207,-38.79473 116.00607,24.67427 z"/></svg>)SVG";
-
-// Text in which "#" and "b" are drawn as accidental signs, and "+", "^", "~" and
-// "=" as the quarter-tone ones.
+// Text in which "#" and "b" are drawn as accidental signs.
 namespace accidentalText {
 
 // A sign is drawn taller than the capitals it sits beside -- all but the point
@@ -62,7 +44,7 @@ inline int glyphHeight(Fl_Fontsize size) { return (size * 19 + 10) / 20; }
 // lower of them, and sits on the baseline itself.
 inline int signLift(const char* svg, Fl_Fontsize size)
 {
-	return (svg == kFlatSvg || svg == kHalfFlatSvg || svg == kSesquiFlatSvg) ? (size + 5) / 10 : 0;
+	return svg == kFlatSvg ? (size + 5) / 10 : 0;
 }
 
 // Air either side of a sign: its viewBox hugs the ink, so it brings no side
@@ -72,31 +54,51 @@ constexpr int kBearing = 1;
 // Which sign, if any, the character at s[i] spells, as its artwork. A '#' is
 // always an accidental. A 'b' is one only where it spells a flat -- after a note
 // letter ("Bb", "Db4") or before a degree ("7(b9)") -- so that the 'b' in
-// "Bebop" or "Major blues" stays a letter. The quarter-tone signs are signs only
-// straight after a note letter: '+' half sharp ("C+4"), '^' sharp and a half,
-// '~' half flat ("D~4") and '=' flat and a half.
+// "Bebop" or "Major blues" stays a letter.
 inline const char* signAt(const char* s, int i)
 {
 	const bool afterLetter = i > 0 && s[i - 1] >= 'A' && s[i - 1] <= 'G';
 	if (s[i] == '#') return kSharpSvg;
-	if (s[i] == '+') return afterLetter ? kHalfSharpSvg : nullptr;
-	if (s[i] == '~') return afterLetter ? kHalfFlatSvg : nullptr;
-	if (s[i] == '^') return afterLetter ? kSesquiSharpSvg : nullptr;
-	if (s[i] == '=') return afterLetter ? kSesquiFlatSvg : nullptr;
 	if (s[i] != 'b') return nullptr;
 	if (afterLetter) return kFlatSvg;
 	return (s[i + 1] >= '0' && s[i + 1] <= '9') ? kFlatSvg : nullptr;
 }
 
+// signAt() for a name the user typed, which may hold any words at all. There a '#' or
+// 'b' is a sign only as part of a note: after a capital A to G that starts a word, and
+// for a flat with no letter following. So "Bb", "Eb4" and "low F#" get their signs,
+// while "Ebow", "Abbey" and "Tom #2" are left as typed. Doubles ("Bbb", "F##") count.
+inline const char* typedSignAt(const char* s, int i)
+{
+	const char c = s[i];
+	if (c != '#' && c != 'b') return nullptr;
+	// Bytes past ASCII are taken for letters: most are accented ones.
+	auto letter = [](char ch) {
+		const unsigned char u = (unsigned char)ch;
+		return u >= 0x80 || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
+	};
+	int first = i, end = i + 1;
+	while (first > 0 && s[first - 1] == c) --first;
+	while (s[end] == c) ++end;
+	if (end - first > 2 || first == 0 || s[first - 1] < 'A' || s[first - 1] > 'G') return nullptr;
+	if (first > 1 && (letter(s[first - 2]) || (s[first - 2] >= '0' && s[first - 2] <= '9')))
+		return nullptr;
+	if (c == '#') return kSharpSvg;
+	return letter(s[end]) ? nullptr : kFlatSvg;
+}
+
+// Which characters to draw as signs: signAt or typedSignAt.
+using SignFn = const char* (*)(const char* s, int i);
+
 // Hand the caller each stretch of plain text and each accidental of s, in the
 // order they appear: text(p, n) for a run of n characters at p, glyph(svg) for
 // a sign. Measuring and drawing walk the string the same way, so they agree.
 template <class Text, class Glyph>
-inline void split(const char* s, Text text, Glyph glyph)
+inline void split(const char* s, Text text, Glyph glyph, SignFn signFn = signAt)
 {
 	const char* run = s;
 	for (const char* p = s; ; ++p) {
-		const char* sign = *p ? signAt(s, (int)(p - s)) : nullptr;
+		const char* sign = *p ? signFn(s, (int)(p - s)) : nullptr;
 		if (*p && !sign) continue;
 		if (p > run) text(run, (int)(p - run));
 		if (!*p) return;
@@ -114,28 +116,29 @@ inline bool hasAccidental(const char* s)
 }
 
 // The drawn width of s, signs included.
-inline int width(const char* s, Fl_Font font, Fl_Fontsize size)
+inline int width(const char* s, Fl_Font font, Fl_Fontsize size, SignFn signFn = signAt)
 {
 	if (!s) return 0;
 	fl_font(font, size);
 	int gh = glyphHeight(size);
 	int w  = 0;
 	split(s, [&](const char* p, int n) { w += (int)fl_width(p, n); },
-	         [&](const char* svg) { w += svgGlyph::width(svg, gh) + 2 * kBearing; });
+	         [&](const char* svg) { w += svgGlyph::width(svg, gh) + 2 * kBearing; },
+	         signFn);
 	return w;
 }
 
 // Draw s in the X,Y,W,H box, aligned left, right or (by default) centred, with
 // the signs riding just clear of the text's own baseline.
 inline void draw(const char* s, int X, int Y, int W, int H, Fl_Align align,
-                 Fl_Color col, Fl_Font font, Fl_Fontsize size)
+                 Fl_Color col, Fl_Font font, Fl_Fontsize size, SignFn signFn = signAt)
 {
 	if (!s) return;
 	fl_font(font, size);
 
 	int x = X;
-	if      (align & FL_ALIGN_RIGHT) x = X + W - width(s, font, size);
-	else if (!(align & FL_ALIGN_LEFT)) x = X + (W - width(s, font, size)) / 2;
+	if      (align & FL_ALIGN_RIGHT) x = X + W - width(s, font, size, signFn);
+	else if (!(align & FL_ALIGN_LEFT)) x = X + (W - width(s, font, size, signFn)) / 2;
 
 	int baseline = Y + H / 2 + fl_height() / 2 - fl_descent();
 	int gh       = glyphHeight(size);
@@ -153,7 +156,8 @@ inline void draw(const char* s, int X, int Y, int W, int H, Fl_Align align,
 			int bottom = baseline - signLift(svg, size);
 			svgGlyph::draw(svg, x + kBearing + gw / 2, bottom - gh / 2, col, gh);
 			x += gw + 2 * kBearing;
-		});
+		},
+		signFn);
 }
 
 // The label type that gets accidental signs into a menu: FLTK draws the popped-

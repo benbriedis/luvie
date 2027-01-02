@@ -26,7 +26,9 @@ From left to right the pitch control panel contains:
   scales. These are divided into categories.
   The scales include microtonal and just intonation tunings, and any
   [custom tunings](02-basics.md#custom-tunings) the project has imported. These need a
-  [MIDI 2.0 port](03-io.md#midi-20-ports) to be heard exactly.
+  [MIDI 2.0 port](03-io.md#midi-20-ports) to be heard exactly. Right click the row
+  labels to switch them between
+  [note names and cents or ratios](06-pattern-editors.md#tunings-and-keyboard-maps).
 
 In addition it should be noted that the user is free to shift pitches manually
 by selecting multiple notes, clicking and dragging.

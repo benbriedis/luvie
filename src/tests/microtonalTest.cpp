@@ -200,30 +200,50 @@ void noteMatching()
 {
     printf("Note names for tuning steps\n");
     // Scientific pitch notation, as everywhere in Luvie: MIDI 60 reads C4.
-    check(tuningNoteMatch(60.0, true) == "C4", "an exact 12-TET note");
     const int chrom = chordIndexForHash("chrom1");
     check(noteName(0, 0, chrom, true) == "A0" && noteName(48, 3, chrom, true) == "C4" &&
           noteName(48, 0, chrom, true) == "A4",
           "12-TET harmony rows are named by the pitch they play (C4 = MIDI 60)");
     check(rowToMidi(48, 3, chrom) == 60 && rowToMidi(48, 0, chrom) == 69, "and play it");
-    check(tuningNoteMatch(63.06, false) == "Eb4" && tuningNoteMatch(62.94, true) == "D#4",
-          "within 10 cents, spelt by the sharp/flat setting");
-    check(tuningNoteMatch(62.12, true).empty(), "12 cents off is no match (17-EDO's D)");
-    check(tuningNoteMatch(60.5, true) == "C+4" && tuningNoteMatch(61.5, true) == "C^4",
-          "with sharps, up from the natural below: half sharp, sharp and a half");
-    check(tuningNoteMatch(61.5, false) == "D~4" && tuningNoteMatch(60.5, false) == "D=4",
-          "with flats, down from the natural above: half flat, flat and a half");
-    check(tuningNoteMatch(64.45, true) == "E+4" && tuningNoteMatch(64.5, false) == "F~4",
-          "between E and F");
-    check(tuningNoteMatch(71.5, false) == "C~5" && tuningNoteMatch(70.5, true) == "A^4",
-          "the octave goes with the natural spelt");
-    check(tuningNoteMatch(60.3, true).empty(), "30 cents is neither");
+    check(tunedPitchName(60.0, true) == "C4" && tunedPitchName(63.06, false) == "Eb4" &&
+          tunedPitchName(62.94, true) == "D#4",
+          "within 10 cents it is the note, spelt by the sharp/flat setting");
+    const char* minus = "\u2212";
+    bool up = true;
+    const char* want[] = {"A4", "A4+", "A#4-", "A#4", "A#4+", "B4-", "B4", "B4+", "C5-", "C5"};
+    const double at[]  = {69.0, 69.3, 69.7, 70.0, 70.3, 70.7, 71.0, 71.3, 71.7, 72.0};
+    for (int i = 0; i < 10; ++i) {
+        std::string w = want[i];
+        if (w.back() == '-') w.replace(w.size() - 1, 1, minus);
+        up = up && tunedPitchName(at[i], true) == w;
+    }
+    check(up, "further off, the nearest note and which way");
+    const Tuning q = tuningFromBuiltin(builtinTunings[3]);
+    bool same = true;
+    for (int n = 1; n < 24 * 9; n += 2) {
+        const std::string nm = tunedPitchName(tuningTonePitch(q, 3, n), true);
+        same = same && nm.back() == '+';
+    }
+    check(same, "a quarter tone is the note below raised, in every octave");
 
     using accidentalText::signAt;
-    check(signAt("C+4", 1) == kHalfSharpSvg && signAt("D~4", 1) == kHalfFlatSvg &&
-          signAt("C^4", 1) == kSesquiSharpSvg && signAt("D=4", 1) == kSesquiFlatSvg,
-          "the quarter-tone signs");
-    check(!signAt("+5", 0) && !signAt("x~y", 1), "only after a note letter");
+    check(signAt("C#4", 1) && signAt("Bb4", 1) && !signAt("C4+", 2) && !signAt("C+", 1),
+          "only sharps and flats are drawn as signs");
+    // A name as the user typed it, its signs marked: S for a sharp, F for a flat.
+    auto typed = [](const char* s) {
+        std::string out;
+        for (int i = 0; s[i]; ++i) {
+            const char* sign = accidentalText::typedSignAt(s, i);
+            out += !sign ? s[i] : sign == kSharpSvg ? 'S' : 'F';
+        }
+        return out;
+    };
+    check(typed("F#") == "FS" && typed("Bb") == "BF" && typed("Eb4") == "EF4" &&
+          typed("low Bb, C#2") == "low BF, CS2" && typed("F#/Gb") == "FS/GF" &&
+          typed("Bbb") == "BFF" && typed("A#4\u2212") == "AS4\u2212",
+          "notes in a typed name get their signs");
+    for (const char* s : {"Ebow", "Abbey", "Tom #2", "#1", "Bongo b", "CAb", "Sub", "Bbbb", "Bb\u00e9"})
+        check(typed(s) == s, s);
     check(!signAt("Mixolydian", 2) && !signAt("Bebop", 2), "letters stay letters");
 }
 
@@ -252,50 +272,54 @@ void justScales()
     check(approx(tuningToneCents(maj, 2), 1200.0 * std::log2(1.25)) &&
           approx(tuningTonePitch(maj, 0, 7 * 4 + 4), 69.0 + 12.0 * std::log2(1.5)),
           "just major: a pure third, and a pure fifth above A4");
-    auto ratio = [](const Tuning& t, int n) {
-        const SimpleRatio r = tuningRootRatio(t, 0, n);
-        return std::to_string(r.p) + "/" + std::to_string(r.q);
-    };
     const Tuning harm = tuningFromBuiltin(builtinTunings[find("harm8")]);
-    check(ratio(harm, 3) == "11/8" && ratio(harm, 6) == "7/4", "the harmonic series labels its 11/8 and 7/4");
+    check(toneCentsText(harm, 3) == "11/8" && toneCentsText(harm, 6) == "7/4", "the harmonic series labels its 11/8 and 7/4");
     const Tuning pyth = tuningFromBuiltin(builtinTunings[find("pyth12")]);
     check(approx(tuningToneCents(pyth, 4), 1200.0 * std::log2(81.0 / 64.0)), "Pythagorean's 81/64 third");
-    check(ratio(pyth, 4) == "81/64" && ratio(pyth, 6) == "729/512" && ratio(pyth, 11) == "243/128",
+    check(toneCentsText(pyth, 4) == "81/64" && toneCentsText(pyth, 6) == "729/512" && toneCentsText(pyth, 11) == "243/128",
           "a just scale shows its own ratios, however complex");
     const Tuning chr = tuningFromBuiltin(builtinTunings[find("ji5chr")]);
-    check(ratio(chr, 1) == "16/15" && ratio(chr, 12 * 3 + 6) == "45/32", "16/15 and 45/32, in any octave");
+    check(toneCentsText(chr, 1) == "16/15" && toneCentsText(chr, 12 * 3 + 6) == "45/32", "16/15 and 45/32, in any octave");
     check(!exactRatio(700.0) && !exactRatio(1200.0 / 19 * 6) && !exactRatio(77.965),
           "equal steps are not taken for exact ratios");
 }
 
-void rootRatios()
+void rowLabels()
 {
-    printf("ratios to the root\n");
-    auto ratio = [](const Tuning& t, int n) {
-        const SimpleRatio r = tuningRootRatio(t, 0, n);
-        return r ? std::to_string(r.p) + "/" + std::to_string(r.q) : std::string("-");
-    };
-    check(simpleRatioNear(701.955, 1.0).p == 3 && simpleRatioNear(386.3, 1.0).p == 5,
-          "the search finds 3/2 and 5/4");
-    check(!simpleRatioNear(ratioCents(16, 15), 1.0), "16/15 is not simple enough");
-    check(simpleRatioNear(1200.0 * std::log2(1.5) + 4.0, 5.0).p == 3, "within the tolerance counts");
-
-    const Tuning edo12 = edoTuning(12);
-    check(ratio(edo12, 7) == "3/2" && ratio(edo12, 5) == "4/3" && ratio(edo12, 4) == "-",
-          "12 steps: the fifth and fourth, not the 14-cent-sharp third");
+    printf("row labels\n");
+    const std::string c = "\u00a2";
     const Tuning edo31 = tuningFromBuiltin(builtinTunings[4]);
-    check(ratio(edo31, 10) == "5/4" && ratio(edo31, 18) == "3/2" && ratio(edo31, 25) == "7/4",
-          "31-EDO: 5/4, 3/2 and 7/4");
-    check(ratio(edo31, 31 * 4) == "-" && ratio(edo31, 31 * 4 + 18) == "3/2",
-          "the root has none, and every octave of it the same");
-    const Tuning bp = tuningFromBuiltin(builtinTunings[7]);
-    check(ratio(bp, 3) == "9/7" && ratio(bp, 4) == "7/5" && ratio(bp, 6) == "5/3" &&
-          ratio(bp, 10) == "7/3" && ratio(bp, 13 + 3) == "9/7",
-          "Bohlen-Pierce: its known ratios, within the tritave");
-    const Tuning gamma = tuningFromBuiltin(builtinTunings[10]);
-    const int g0 = tuningAnchorGroup(gamma) * 34;
-    check(ratio(gamma, g0 + 20) == "3/2" && ratio(gamma, g0 + 11) == "5/4",
-          "Carlos gamma: from the root at its base octave");
+    check(toneCentsText(edo31, 0) == "0" + c && toneCentsText(edo31, 18) == "697" + c &&
+          toneCentsText(edo31, 31 * 4 + 18) == "697" + c && toneCentsText(edo31, 18 - 31) == "697" + c,
+          "equal steps show cents above the start of their group, near a ratio or not");
+    Tuning mix;
+    std::string err;
+    parseScl("mix\n6\n100.0\n6561/4096\n701.955\n701.955001\n3/2\n2/1\n", "f", mix, err);
+    check(toneCentsText(mix, 1) == "100" + c && toneCentsText(mix, 2) == "6561/4096" &&
+          toneCentsText(mix, 3) == "702" + c && toneCentsText(mix, 4) == "702" + c &&
+          toneCentsText(mix, 5) == "3/2" && toneCentsText(mix, 6) == "1/1",
+          "a .scl step shows a ratio only if the file gives one");
+
+    Pattern p{};
+    auto next = [&p] { p.rowLabels = patternNextRowLabels(p); return p.rowLabels; };
+    p.type = PatternType::PIANOROLL;
+    check(next() == RowLabels::Numbers && next() == RowLabels::NoteNames,
+          "an untuned pianoroll: names and MIDI numbers");
+    p.tuning = edo31;
+    check(next() == RowLabels::Cents && next() == RowLabels::Numbers && next() == RowLabels::NoteNames,
+          "a tuned one: cents too");
+    p.rowLabels = RowLabels::Cents;
+    p.tuning = {};
+    check(patternRowLabels(p) == RowLabels::NoteNames, "cents need a tuning");
+    p.type = PatternType::HARMONY;
+    p.rowLabels = RowLabels::Auto;
+    check(patternNextRowLabels(p) == patternRowLabels(p), "an untuned harmony pattern has one choice");
+    p.tuning = edo31;
+    check(next() == RowLabels::Cents && next() == RowLabels::NoteNames, "a tuned one: names and cents");
+    p.type = PatternType::DRUM;
+    p.rowLabels = RowLabels::Auto;
+    check(patternRowLabels(p) == RowLabels::Numbers && next() == RowLabels::NoteNames &&
+          next() == RowLabels::Numbers, "drums are as they were");
 }
 
 void umpEncoding()
@@ -716,6 +740,7 @@ void customScales(const AppState& base)
     roll->type   = PatternType::PIANOROLL;
     roll->tuning = scales[1];
     roll->keyMap = maps[1];
+    roll->rowLabels = RowLabels::Cents;
     check(appStateFromJsonString(appStateToJsonString(st), back) &&
           back.timeline.customScales.size() == 2 &&
           sameScale(back.timeline.customScales[0], scales[0]) &&
@@ -723,6 +748,7 @@ void customScales(const AppState& base)
           "the song's scales survive a save and load");
     const Pattern* rolled = findPattern(back.timeline, 3);
     check(back.timeline.customKeyMaps == maps && rolled && rolled->keyMap == maps[1] &&
+          rolled->rowLabels == RowLabels::Cents &&
           sameScale(rolled->tuning, scales[1]),
           "so do its keyboard maps, and a pianoroll's tuning and map");
     {
@@ -750,7 +776,7 @@ int main(int argc, char** argv)
     keyMaps();
     livePlaying();
     noteMatching();
-    rootRatios();
+    rowLabels();
     justScales();
     umpEncoding();
     nativeUmpOutput();

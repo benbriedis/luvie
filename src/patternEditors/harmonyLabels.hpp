@@ -14,16 +14,12 @@
 #include <vector>
 
 std::string noteName(int n, int rootPitch, int chordIndex, bool useSharp);
-// The 12-TET note or quarter tone a fractional label pitch matches, or "".
-std::string tuningNoteMatch(double pitch, bool useSharp);
-// That, or failing one the nearest 12-TET note and how far off it is ("C5+16\u00a2").
+// The 12-TET note nearest a fractional MIDI pitch, with a "+" after it when the pitch
+// is noticeably sharper or a minus when flatter: "C4", "C4+", "C#4\u2212".
 std::string tunedPitchName(double pitch, bool useSharp);
 
 class HarmonyLabels : public Fl_Widget {
 public:
-    // A tuned pattern's ratio column, and the gap before it.
-    static constexpr int kRatioColW  = 28;   // the narrowest; wider for long ratios
-    static constexpr int kRatioGap   = 6;
     static constexpr int kStepIndent = 4;   // the step number, from the left edge
 private:
     int              numRows;
@@ -38,12 +34,11 @@ private:
     int              chordSize          = 3;
     int              flashVPos          = -1;   // virtual position briefly lit after a click
     Tuning           tuning;                  // not 12-TET: rows are the tuning's steps
-    int              ratioColW_ = kRatioColW;
+    bool             showCents = false;       // tuned rows: cents or ratios, not note names
 
     int         computeTotalTones() const;
     int         toneForRow(int virtualPos) const;   // tone index; -1 for none
     std::string noteForRow(int virtualPos) const;
-    std::string ratioForRow(int virtualPos) const;  // "3/2", or "" (tuned only)
     std::string toneName(int n) const;   // tone index -> label
     double      tonePitch(int n) const;  // tone index -> fractional MIDI note
     int         midiForRow(int r) const;
@@ -68,12 +63,11 @@ public:
 
     void setParams(int rootPitch, std::string_view chordHash, bool useSharp,
                    const Tuning& tuning = {});
+    void setShowCents(bool b) { if (b != showCents) { showCents = b; redraw(); } }
     void setRowOffset(int offset);
     void setNumRows(int n) { numRows = n; }
     void setBonusDegrees(const std::vector<int>& bd, int gs);
     int  getTotalTones() const { return totalTones; }
-    // The ratio column's width for this pattern: room for its longest ratio.
-    int  ratioColW() const { return ratioColW_; }
     int  getRowOffset()  const { return rowOffset; }
 };
 

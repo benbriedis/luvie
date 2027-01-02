@@ -57,6 +57,21 @@ void PianorollLabels::clearFlashCb(void* self)
     pl->redraw();
 }
 
+// What a row says: the instrument's own name for the note if it has one, else what
+// the pattern's row labels are set to. Empty for a silent key, but for its number.
+std::string PianorollLabels::labelFor(int midiNote) const
+{
+    if (auto it = noteNames.find(midiNote); it != noteNames.end()) return it->second;
+    if (rowLabels == RowLabels::Numbers) return std::to_string(midiNote);
+    if (!keysRetuned(tuning, keyMap)) return midiNoteName(midiNote);
+    const double pitch = keyPitch(tuning, keyMap, midiNote);
+    if (pitch < 0.0) return {};
+    // A key outside the map's range is not retuned, so is no step of the scale.
+    const int tone = keyTone(tuning, keyMap, midiNote);
+    return rowLabels == RowLabels::Cents && tone != kNoTone ? toneCentsText(tuning, tone)
+                                                            : tunedPitchName(pitch, true);
+}
+
 void PianorollLabels::draw()
 {
     static constexpr Fl_Color bgCol     = 0x1F293700;
@@ -79,29 +94,25 @@ void PianorollLabels::draw()
             fl_rectf(x(), ry, w() - 1, rowHeight);
         }
         fl_color(FL_WHITE);
-        auto it = noteNames.find(midiNote);
+        int textX = x();
         if (tuned) {
             const int tone = keyTone(tuning, keyMap, midiNote);
             const int step = tone == kNoTone ? 0 : ((tone % steps) + steps) % steps;
-            if (step != 0)
-                fl_draw(std::to_string(step).c_str(), x() + HarmonyLabels::kStepIndent, ry,
-                        w(), rowHeight, FL_ALIGN_LEFT);
-            if (it == noteNames.end() && fallbackNoteNames) {
-                const double pitch = keyPitch(tuning, keyMap, midiNote);
-                if (pitch < 0.0) continue;   // silent: the grid greys its row
-                fl_push_clip(x(), ry, w() - 3, rowHeight);
-                accidentalText::draw(tunedPitchName(pitch, true).c_str(), x(), ry, w() - 3,
-                                     rowHeight, FL_ALIGN_RIGHT, FL_WHITE, FL_HELVETICA, 10);
-                fl_pop_clip();
-                fl_font(FL_HELVETICA, 10);
-                continue;
+            if (step != 0) {
+                const std::string num = std::to_string(step);
+                fl_draw(num.c_str(), x() + HarmonyLabels::kStepIndent, ry, w(), rowHeight,
+                        FL_ALIGN_LEFT);
+                // A name too long for what is left is cut short, not drawn over the step.
+                textX += HarmonyLabels::kStepIndent + (int)fl_width(num.c_str()) + 4;
             }
         }
-        std::string label = it != noteNames.end() ? it->second
-                          : fallbackNoteNames ? midiNoteName(midiNote)
-                          : std::to_string(midiNote);
-        fl_draw(label.c_str(), x(), ry, w() - 3, rowHeight,
-                FL_ALIGN_RIGHT | FL_ALIGN_CENTER | FL_ALIGN_CLIP);
+        const std::string label = labelFor(midiNote);
+        const int textW = x() + w() - 3 - textX;
+        fl_push_clip(textX, ry, textW, rowHeight);
+        accidentalText::draw(label.c_str(), textX, ry, textW, rowHeight, FL_ALIGN_RIGHT,
+                             FL_WHITE, FL_HELVETICA, 10, accidentalText::typedSignAt);
+        fl_pop_clip();
+        fl_font(FL_HELVETICA, 10);
     }
 }
 
@@ -241,6 +252,24 @@ std::function<void()> PianorollEditor::labelsRenameHandler()
     return [this, midiNote, rowY, rowH]() { startLabelEdit(midiNote, rowY, rowH); };
 }
 
+// Right-click "Reset note name": as above, but only on a row that has a name.
+std::function<void()> PianorollEditor::labelsResetNameHandler()
+{
+    int midiNote, rowY, rowH;
+    const int instrId = currentInstrumentId();
+    if (!labels.rowAt(Fl::event_y(), midiNote, rowY, rowH)) return {};
+    auto it = allNoteNames.find(instrId);
+    if (it == allNoteNames.end() || !it->second.count(midiNote)) return {};
+    return [this, instrId, midiNote]() { changeNoteName(instrId, midiNote, ""); };
+}
+
+// The user's own change of a name: shown here, and passed on. Empty clears it.
+void PianorollEditor::changeNoteName(int instrId, int midiNote, const std::string& label)
+{
+    setNoteName(instrId, midiNote, label);
+    if (onNoteLabelChanged) onNoteLabelChanged(instrId, midiNote, label);
+}
+
 void PianorollEditor::startLabelEdit(int midiNote, int rowY, int rowH)
 {
     if (editingMidiNote >= 0) commitLabelEdit();
@@ -275,10 +304,7 @@ void PianorollEditor::commitLabelEdit()
     labelInput.hide();
 
     int instrId = currentInstrumentId();
-    if (instrId != 0) {
-        setNoteName(instrId, note, newLabel);
-        if (onNoteLabelChanged) onNoteLabelChanged(instrId, note, newLabel);
-    }
+    if (instrId != 0) changeNoteName(instrId, note, newLabel);
     redraw();
 }
 
@@ -301,7 +327,7 @@ void PianorollEditor::applyCurrentNoteNames()
     }
     auto it = pat ? allNoteNames.find(pat->instrumentId) : allNoteNames.end();
     labels.setNoteNames(it != allNoteNames.end() ? it->second : std::map<int, std::string>{});
-    labels.setFallbackNoteNames(!pat || patternShowsNoteNames(*pat));
+    labels.setRowLabels(pat ? patternRowLabels(*pat) : RowLabels::NoteNames);
     const bool pianoroll = pat && pat->type == PatternType::PIANOROLL;
     labels.setTuning(pianoroll ? pat->tuning : Tuning{}, pianoroll ? pat->keyMap : KeyMap{});
 }

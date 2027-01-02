@@ -12,14 +12,7 @@
 #include <vector>
 
 class HarmonyEditor : public BasePatternEditor {
-    static constexpr int labelsW      = 70;
-    // A tuned pattern's labels add a column for the ratio each step makes with the
-    // root, as wide as its longest ratio needs, and a little more room for names
-    // that carry their distance from a 12-TET note ("14  G#6-16c").
-    int labelsTunedW() const {
-        return labelsW + 6 + harmonyLabels.ratioColW() + HarmonyLabels::kRatioGap;
-    }
-
+    static constexpr int labelsW = 70;
     HarmonyLabels  harmonyLabels;
     HarmonyGrid harmonyGrid;
 public:
@@ -31,7 +24,7 @@ private:
 
     int  computeDefaultOffset(int patId) const;
 
-    int  labelsWidth()      const override { return tuning.isTwelveTet() ? labelsW : labelsTunedW(); }
+    int  labelsWidth()      const override { return labelsW; }
     int  totalRows()        const override { return harmonyLabels.getTotalTones(); }
     int  gridNumRows()      const override { return harmonyGrid.numRows; }
     int  gridNumCols()      const override { return harmonyGrid.numCols; }
@@ -60,6 +53,7 @@ private:
     LiveNoteLights& labelsLiveNotes() override { return harmonyLabels.liveNotes; }
 
     void setGridPattern(int patId) override;
+    void afterTimelineChanged(int patId) override;
 
 public:
     HarmonyEditor(int x, int y, int visibleW, int numRows, int numCols,

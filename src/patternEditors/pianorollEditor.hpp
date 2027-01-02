@@ -19,19 +19,21 @@
 
 // Left-panel widget showing MIDI note names (C0, C#0, …) for each row, or the
 // instrument's own name for a note where it has one. In a tuned pattern a key is
-// named by the pitch it sounds ("C5+16\u00a2"), after the step of the tuning it plays.
+// labelled with the pitch it sounds ("C5+"), or where in the scale that is ("3/2"),
+// after the step of the tuning it plays.
 class PianorollLabels : public Fl_Widget {
     int numRows;
     int rowHeight;
     int rowOffset = 0;
     int flashMidi = -1;   // MIDI pitch briefly lit after a click
     std::map<int, std::string> noteNames;
-    bool fallbackNoteNames = true;   // unnamed rows: note names, else MIDI numbers
+    RowLabels rowLabels = RowLabels::NoteNames;   // what unnamed rows show
     Tuning tuning;                   // with keyMap, what each key sounds
     KeyMap keyMap;
 
     void        flash(int midi);
     static void clearFlashCb(void* self);
+    std::string labelFor(int midiNote) const;
     void draw() override;
     int  handle(int event) override;
 
@@ -49,7 +51,7 @@ public:
     void setNumRows(int n)        { numRows   = n;       redraw(); }
     void setNoteNames(const std::map<int, std::string>& m) { noteNames = m; redraw(); }
     void setTuning(const Tuning& t, const KeyMap& m);
-    void setFallbackNoteNames(bool b) { fallbackNoteNames = b; redraw(); }
+    void setRowLabels(RowLabels l) { rowLabels = l; redraw(); }
 
     // Resolve an absolute y to the row it falls on: its MIDI pitch and the
     // row's screen rectangle. Returns false outside the labelled range.
@@ -72,6 +74,7 @@ private:
     std::map<int, std::map<int, std::string>> allNoteNames;
 
     void applyCurrentNoteNames();
+    void changeNoteName(int instrId, int midiNote, const std::string& label);
     void startLabelEdit(int midiNote, int rowY, int rowH);
     void commitLabelEdit();
     void cancelLabelEdit();
@@ -104,7 +107,7 @@ private:
         };
     }
     std::function<void()> labelsRenameHandler() override;
-    bool labelsHaveRowLabelsToggle() const override { return true; }
+    std::function<void()> labelsResetNameHandler() override;
     LiveNoteLights& labelsLiveNotes() override { return labels.liveNotes; }
 
     void setGridPattern(int patId) override;

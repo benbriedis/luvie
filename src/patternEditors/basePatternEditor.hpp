@@ -70,9 +70,8 @@ protected:
     // that renames the row under the current event; others leave it empty and
     // the context menu omits its "Rename" item.
     virtual std::function<void()> labelsRenameHandler() { return {}; }
-    // Editors whose unnamed rows can show MIDI numbers or note names (drum and
-    // pianoroll; see Pattern::rowLabels) offer switching them in the menu.
-    virtual bool labelsHaveRowLabelsToggle() const { return false; }
+    // Likewise one that takes the row's own name away again; empty if it has none.
+    virtual std::function<void()> labelsResetNameHandler() { return {}; }
     // The label column's lights for notes arriving on the MIDI input.
     virtual LiveNoteLights& labelsLiveNotes() = 0;
 

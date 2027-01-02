@@ -56,62 +56,33 @@ double HarmonyLabels::tonePitch(int n) const {
     return rowToMidi(n, rootPitch, chordIndex);
 }
 
-// How near a tuning step must come to a 12-TET note, or to the quarter tone
-// halfway between two, to be named as it.
+// How near a pitch must come to a 12-TET note to go by its name alone.
 static constexpr double kNoteMatchCents = 10.0;
 
-static bool isNatural(int semitone)
-{
-    static constexpr bool natural[12] = {true,false,true,false,true,true,
-                                         false,true,false,true,false,true};
-    return natural[((semitone % 12) + 12) % 12];
-}
-
-static std::string spell(int midi, bool useSharp, const char* suffix = "")
+static std::string spell(int midi, bool useSharp)
 {
     const int semitone = ((midi % 12) + 12) % 12;
     const char* nm = useSharp ? sharpNames[semitone] : flatNames[semitone];
-    return std::string(nm) + suffix + std::to_string(midi / 12 - 1);
+    return std::string(nm) + std::to_string(midi / 12 - 1);
 }
 
-// The note a fractional label pitch lands on, or "" if it is near neither a
-// 12-TET note nor a quarter tone. A quarter tone is spelt one way only, as the
-// pattern's sharp/flat setting spells its semitones: with sharps, up from the
-// natural below, with a half sharp ("C+4", C + 50 cents) or a sharp and a half
-// ("C^4", C + 150); with flats, down from the natural above, with a half flat
-// ("D~4", D - 50) or a flat and a half ("D=4", D - 150). accidentalText draws
-// "+", "^", "~" and "=" after a note letter as those signs.
-std::string tuningNoteMatch(double pitch, bool useSharp)
-{
-    const int nearest = (int)std::lround(pitch);
-    if (std::fabs(pitch - nearest) * 100.0 <= kNoteMatchCents)
-        return spell(nearest, useSharp);
-    const int lower = (int)std::floor(pitch), upper = lower + 1;
-    if (std::fabs(pitch - lower - 0.5) * 100.0 > kNoteMatchCents) return {};
-    if (useSharp)
-        return isNatural(lower) ? spell(lower, true, "+") : spell(lower - 1, true, "^");
-    return isNatural(upper) ? spell(upper, false, "~") : spell(upper + 1, false, "=");
-}
-
-// A row's label. A chord or scale tone is named as a note. A tuning's step is
-// named by the 12-TET note or quarter tone it matches, or, if it matches neither,
-// by the nearest 12-TET note and how far off it is ("C5+16\u00a2"), so every row
-// says where it sits against the keyboard. (Its step number is drawn apart, in a
-// column of its own: see draw().)
+// A row's label. A chord or scale tone is named as a note. A tuning's step is named
+// by the nearest one, or by where it sits in the scale. (Its step number is drawn
+// apart, in a column of its own: see draw().)
 std::string HarmonyLabels::toneName(int n) const {
     if (tuning.isTwelveTet()) return noteName(n, rootPitch, chordIndex, useSharp);
-    return tunedPitchName(tonePitch(n), useSharp);
+    return showCents ? toneCentsText(tuning, n) : tunedPitchName(tonePitch(n), useSharp);
 }
 
 std::string tunedPitchName(double pitch, bool useSharp)
 {
-    std::string name = tuningNoteMatch(pitch, useSharp);
-    if (name.empty()) {
-        const int nearest = (int)std::lround(pitch);
-        const int dev     = (int)std::lround((pitch - nearest) * 100.0);
-        name = spell(nearest, useSharp) + (dev > 0 ? "+" : "\xe2\x88\x92")
-             + std::to_string(std::abs(dev)) + "\xc2\xa2";
-    }
+    // Halfway between two notes counts as the lower one raised. The sliver of slack
+    // keeps rounding error from deciding it differently from one octave to the next.
+    const int    nearest = (int)std::ceil(pitch - 0.5 - 1e-6);
+    const double off     = (pitch - nearest) * 100.0;
+    std::string  name    = spell(nearest, useSharp);
+    if (off > kNoteMatchCents)       name += "+";
+    else if (off < -kNoteMatchCents) name += "\u2212";
     return name;
 }
 
@@ -140,15 +111,6 @@ void HarmonyLabels::setParams(int root, std::string_view chordHash, bool sharp,
     chordSize  = t.isTwelveTet() ? chordDefs[chordIndex].size : tuningGroupSteps(t);
     useSharp   = sharp;
     totalTones = computeTotalTones();
-    // Room for the longest ratio, as 10pt Helvetica sets it: a figure is 5.6px, the
-    // slash 2.8. (Measured with fl_width this would need the display open.)
-    ratioColW_ = kRatioColW;
-    if (!tuning.isTwelveTet())
-        for (int n = 0; n < totalTones; ++n)
-            if (const SimpleRatio r = tuningRootRatio(tuning, rootPitch, n)) {
-                const int figures = (int)(std::to_string(r.p).size() + std::to_string(r.q).size());
-                ratioColW_ = std::max(ratioColW_, (int)std::ceil(figures * 5.6 + 2.8) + 3);
-            }
     redraw();
 }
 
@@ -183,14 +145,6 @@ int HarmonyLabels::toneForRow(int virtualPos) const {
 std::string HarmonyLabels::noteForRow(int virtualPos) const {
     const int n = toneForRow(virtualPos);
     return n < 0 ? std::string() : toneName(n);
-}
-
-// virtualPos → the simple ratio a tuned row makes with the root, as "p/q"
-std::string HarmonyLabels::ratioForRow(int virtualPos) const {
-    const int n = toneForRow(virtualPos);
-    if (n < 0 || tuning.isTwelveTet()) return {};
-    const SimpleRatio r = tuningRootRatio(tuning, rootPitch, n);
-    return r ? std::to_string(r.p) + "/" + std::to_string(r.q) : std::string();
 }
 
 // visual row → fractional MIDI pitch, matching playback; -1 if empty
@@ -236,7 +190,6 @@ void HarmonyLabels::draw() {
     static constexpr Fl_Color    borderCol = 0x37415100;
     static constexpr Fl_Font     font      = FL_HELVETICA;
     static constexpr Fl_Fontsize fontSize  = 10;
-    static constexpr Fl_Color    ratioCol  = 0xA5B4FC00;   // set apart from the names
 
     fl_color(bgCol);
     fl_rectf(x(), y(), w(), h());
@@ -264,10 +217,8 @@ void HarmonyLabels::draw() {
         // Drawn with accidentalText, not fl_draw, so that the "#" and "b" in a
         // note name come out as the signs themselves. It has no clipping of its
         // own, so a name too wide for the strip is clipped here.
-        // A tuned pattern's row reads step, name, ratio: the step number at the
-        // left edge (none on a group's first step), the name right-aligned, and the
-        // ratio the row makes with the root in a column on the right, left-aligned
-        // so the ratios line up.
+        // A tuned pattern's row has its step number at the left edge (none on a
+        // group's first step) and the label right-aligned.
         if (!tuning.isTwelveTet()) {
             const int n = toneForRow(virtualPos);
             if (n >= 0 && n % chordSize != 0) {
@@ -278,22 +229,11 @@ void HarmonyLabels::draw() {
             }
         }
         std::string label = noteForRow(virtualPos);
-        const int   nameW = tuning.isTwelveTet() ? w() - 3 : w() - 3 - ratioColW_ - kRatioGap;
+        const int   nameW = w() - 3;
         fl_push_clip(x(), ry, nameW, rowHeight);
         accidentalText::draw(label.c_str(), x(), ry, nameW, rowHeight,
                              FL_ALIGN_RIGHT, FL_WHITE, font, fontSize);
         fl_pop_clip();
-        if (!tuning.isTwelveTet()) {
-            const std::string ratio = ratioForRow(virtualPos);
-            if (!ratio.empty()) {
-                fl_font(font, fontSize);
-                fl_color(ratioCol);
-                fl_push_clip(x() + nameW + kRatioGap, ry, ratioColW_, rowHeight);
-                fl_draw(ratio.c_str(), x() + nameW + kRatioGap, ry, ratioColW_, rowHeight,
-                        FL_ALIGN_LEFT);
-                fl_pop_clip();
-            }
-        }
     }
 
 }

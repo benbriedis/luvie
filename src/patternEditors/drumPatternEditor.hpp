@@ -82,6 +82,7 @@ private:
     std::map<int, std::map<int, std::string>> allDrumMaps;
 
     void applyCurrentDrumMap();
+    void changeDrumLabel(int instrId, int midiNote, const std::string& label);
     void startDrumLabelEdit(int midiNote, int rowY, int rowH);
     void commitDrumLabelEdit();
     void cancelDrumLabelEdit();
@@ -116,7 +117,7 @@ private:
     void labelsSetOnRightClick(std::function<void()> fn) override { drumLabels.onRightClick = std::move(fn); }
     void labelsSetOnRowClicked(std::function<void(int)> fn) override { drumLabels.onRowClicked = std::move(fn); }
     std::function<void()> labelsRenameHandler() override;
-    bool labelsHaveRowLabelsToggle() const override { return true; }
+    std::function<void()> labelsResetNameHandler() override;
     LiveNoteLights& labelsLiveNotes() override { return drumLabels.liveNotes; }
 
     void setGridPattern(int patId) override;

@@ -6,10 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <climits>
 #include <cstdlib>
 #include <fstream>
-#include <numeric>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -225,52 +223,29 @@ inline double tuningTonePitch(const Tuning& t, int rootPitch, int n)
          + (tuningToneCents(t, n) - anchorCents) / 100.0;
 }
 
-// A simple whole-number frequency ratio, p/q in lowest terms; q == 0 for none.
-struct SimpleRatio {
+// A whole-number frequency ratio, p/q in lowest terms; q == 0 for none.
+struct Ratio {
     int p = 0, q = 0;
     explicit operator bool() const { return q > 0; }
 };
 
-// What counts as simple: both terms at most 16, their product at most 128. That
-// admits 3/2, 7/4, 11/8, 13/8, 15/8 and 10/9, but not 16/15 or 13/11.
-inline constexpr int kMaxRatioTerm    = 16;
-inline constexpr int kMaxRatioProduct = 128;
-
 inline double ratioCents(int p, int q) { return 1200.0 * std::log2(double(p) / q); }
 
-// The simplest ratio above 1/1 within tolCents of an interval: the one with the
-// smallest p * q, the nearer of two equally simple ones.
-inline SimpleRatio simpleRatioNear(double cents, double tolCents)
-{
-    SimpleRatio best;
-    int    bestProduct = INT_MAX;
-    double bestErr     = 0.0;
-    for (int q = 1; q <= kMaxRatioTerm; ++q)
-        for (int p = q + 1; p <= kMaxRatioTerm && p * q <= kMaxRatioProduct; ++p) {
-            if (std::gcd(p, q) != 1) continue;
-            const double err = std::fabs(ratioCents(p, q) - cents);
-            if (err > tolCents) continue;
-            if (p * q < bestProduct || (p * q == bestProduct && err < bestErr)) {
-                best = {p, q};
-                bestProduct = p * q;
-                bestErr = err;
-            }
-        }
-    return best;
-}
+// The largest term shown, which is also about what a label has room for.
+inline constexpr int kMaxRatioTerm = 9999;
 
-// The ratio an interval is exactly, as a scale built from ratios has them (16/15,
-// 729/512), however complex: the continued-fraction convergent, terms up to 4096,
-// that matches to a millionth of a cent. Stored ratios come back from cents that
-// closely; an equal step, being irrational, does not.
-inline SimpleRatio exactRatio(double cents)
+// The ratio an interval was given as, or none. A tuning holds cents alone, but a
+// ratio's cents keep a double's full precision, so the continued-fraction convergent
+// that matches them to a hundred-billionth of a cent is the ratio itself. An interval
+// given in cents, to however many places a file has, does not come that close.
+inline Ratio exactRatio(double cents)
 {
     const double x = std::exp2(cents / 1200.0);
     long long p0 = 1, q0 = 0, p1 = (long long)std::floor(x), q1 = 1;
     double    f  = x - std::floor(x);
     for (int i = 0; i < 24; ++i) {
-        if (p1 > 4096 || q1 > 4096) break;
-        if (std::fabs(ratioCents((int)p1, (int)q1) - cents) < 1e-6) return {(int)p1, (int)q1};
+        if (p1 > kMaxRatioTerm || q1 > kMaxRatioTerm) break;
+        if (std::fabs(ratioCents((int)p1, (int)q1) - cents) < 1e-11) return {(int)p1, (int)q1};
         if (f < 1e-12) break;
         const double    inv = 1.0 / f;
         const long long a   = (long long)std::floor(inv);
@@ -281,37 +256,18 @@ inline SimpleRatio exactRatio(double cents)
     return {};
 }
 
-// How near a step must be to a simple ratio to be labelled with it. Wide enough
-// for the approximations each tuning is known by (31-EDO's fifth, 5.2 cents flat;
-// Bohlen-Pierce's 5/3 and 9/5, 6.5), not for 12-TET's thirds (14 cents out).
-inline constexpr double kRatioMatchCents = 7.5;
-
-// The simple ratio tone n makes with the root, if it is near one. The interval is
-// taken within the tuning's period when that is itself a simple ratio (an octave,
-// Bohlen-Pierce's 3/1 tritave), measured up from the start of the note's group,
-// which is then the root or one of its repeats. A tuning without such a period
-// (the Carlos scales) is taken within the octave above the root, the root being
-// where the base octave pins it. The root itself and its repeats have none.
-// A scale built from ratios (a just scale, most .scl files) shows the ratio a step
-// is exactly, however complex, before any simple one it is merely near.
-inline SimpleRatio tuningRootRatio(const Tuning& t, int rootPitch, int n)
+// Where tone n sits above the start of its pitch group, as a row label: the ratio for
+// a step of a just scale or .scl file that is exactly one ("3/2"), else whole cents
+// ("702\u00a2"). A group's first step is 1/1 if the scale repeats at a ratio.
+inline std::string toneCentsText(const Tuning& t, int n)
 {
-    const int    size   = tuningGroupSteps(t);
-    const double period = tuningToneCents(t, size);
-    double interval, range;
-    if (simpleRatioNear(period, 0.5)) {
-        interval = tuningToneCents(t, n) - tuningToneCents(t, (n / size) * size);
-        range    = period;
-    } else {
-        const double root = tuningRootMidi0(rootPitch) + 12.0 * tuningBaseOctave(t);
-        interval = std::fmod((tuningTonePitch(t, rootPitch, n) - root) * 100.0, 1200.0);
-        if (interval < 0.0) interval += 1200.0;
-        range = 1200.0;
-    }
-    if (interval < kRatioMatchCents || interval > range - kRatioMatchCents) return {};
-    if (t.kind == Tuning::Kind::Scale)
-        if (const SimpleRatio r = exactRatio(interval)) return r;
-    return simpleRatioNear(interval, kRatioMatchCents);
+    const int size = tuningGroupSteps(t);
+    const int step = ((n % size) + size) % size;
+    const double cents = tuningToneCents(t, step);
+    if (t.kind == Tuning::Kind::Scale && (step != 0 || exactRatio(tuningToneCents(t, size))))
+        if (const Ratio r = exactRatio(cents))
+            return std::to_string(r.p) + "/" + std::to_string(r.q);
+    return std::to_string(std::lround(cents)) + "\u00a2";
 }
 
 // Parse the text of a Scala .scl file. On success fills `out` (kind Scale, named by

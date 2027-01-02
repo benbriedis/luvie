@@ -54,14 +54,12 @@ void HarmonyEditor::setNoteParams(int root, std::string_view chordHash, bool sha
     int  newChordIndex = chordIndexForHash(chordHash);
     bool paramsChanged = (root != rootPitch) || (newChordIndex != chordIndex) || (t != tuning);
 
-    const int oldLabelsW = labelsWidth();
     rootPitch  = root;
     chordIndex = newChordIndex;
     tuning     = t;
     harmonyLabels.setParams(root, chordHash, sharp, t);
     harmonyGrid.setChordSize(t.isTwelveTet() ? chordDefs[chordIndex].size : tuningGroupSteps(t));
     harmonyGrid.setTotalTones(harmonyLabels.getTotalTones());
-    if (labelsWidth() != oldLabelsW) relayout();   // the ratio column came, went or resized
 
     // This runs on every timeline change (via PatternPanel::onParamsChanged), so
     // only refocus the view when the harmony genuinely changed — otherwise adding
@@ -133,6 +131,12 @@ void HarmonyEditor::focusPattern()
             patId = tracks[lastSelectedTrack].lanes.empty() ? 0 : tracks[lastSelectedTrack].lanes[0].patternId;
     }
     setRowOffset(computeDefaultOffset(patId));
+}
+
+void HarmonyEditor::afterTimelineChanged(int patId)
+{
+    const Pattern* p = pattern ? pattern->song()->patternById(patId) : nullptr;
+    harmonyLabels.setShowCents(p && patternRowLabels(*p) == RowLabels::Cents);
 }
 
 void HarmonyEditor::setGridPattern(int patId)

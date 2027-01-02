@@ -195,10 +195,25 @@ Import scales (.scl) and maps (.kbm) under 'Custom tunings' in the
 [Settings Menu](02-basics.md#custom-tunings).
 
 The rows are still the keys of the keyboard, and the notes stay on them whatever you
-choose: the tuning changes what the keys sound. Each row is named by its pitch, as the
-nearest note and how many cents away it is, with the step of the tuning on its left. A
-dark line marks where the tuning starts again. Keys that are left out of the map, or
-tuned beyond the range of MIDI, make no sound and have grey rows.
+choose: the tuning changes what the keys sound. A dark line marks where the tuning starts
+again. Keys that are left out of the map, or tuned beyond the range of MIDI, make no
+sound and have grey rows.
+
+Each row has the step of the tuning on its left. Right click the labels to change what is
+on the right, which goes round these in turn:
+
+- **Note names**: the nearest ordinary note. A + after it means the pitch is a bit sharper
+  and a − a bit flatter, so going up you might see A4, A4+, A♯4−, A♯4.
+- **Cents**: how far the step is above the start of the tuning. Where the tuning gives
+  the step as an exact ratio, such as 3/2, that is shown instead. A few ratios too long
+  to fit are shown in cents.
+- **MIDI numbers**: the number of the key.
+
+Without a tuning there are just note names and MIDI numbers.
+'Rename' on the same menu gives a row a name of your own, which is shown whichever you
+choose. Type # for a sharp and b for a flat: notes such as F#, Bb or Eb4 are drawn with the
+proper signs, as long as the note is a capital letter. Words such as 'Ebow' are left alone.
+'Reset note name' takes your name away again.
 
 A keyboard you play is heard in the tuning too, on instruments with **Pass through**
 on: the tuning of the pattern recording that instrument, or else of the one selected.

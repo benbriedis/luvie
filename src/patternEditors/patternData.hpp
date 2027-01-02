@@ -37,10 +37,11 @@ inline const char* patternKindLabel(PatternType type)
 inline constexpr int   patternKindSize  = 9;
 inline constexpr float patternKindBlend = 0.6f;
 
-// What the drum and pianoroll editors label a row with when the instrument has no
-// name of its own for that note. Auto is the pattern type's default: MIDI numbers
-// for drums, note names (C4) for a pianoroll.
-enum class RowLabels { Auto = 0, Numbers = 1, NoteNames = 2 };
+// What the pattern editors label a row with when the instrument has no name of its
+// own for that note. Auto is the pattern type's default: MIDI numbers for drums, note
+// names (C4) for the others. Cents is for tuned patterns, and shows a ratio instead
+// for a step that is exactly one. See patternRowLabels() for what each type offers.
+enum class RowLabels { Auto = 0, Numbers = 1, NoteNames = 2, Cents = 3 };
 
 struct DrumNote {
 	int   id;
@@ -106,13 +107,6 @@ struct Pattern {
 	KeyMap keyMap;           // pianoroll only
 };
 
-// Whether unnamed rows show note names rather than MIDI numbers.
-inline bool patternShowsNoteNames(const Pattern& p)
-{
-	if (p.rowLabels == RowLabels::Auto) return p.type != PatternType::DRUM;
-	return p.rowLabels == RowLabels::NoteNames;
-}
-
 // The beat subdivisions the Div control offers, indexed by Pattern::divisions.
 inline constexpr int kPatternDivisors[]  = { 1, 2, 3, 4, 5, 6, 7 };
 inline constexpr int kDivisionsDefault   = 0;  // None
@@ -156,6 +150,42 @@ inline bool patternIsTuned(const Pattern& pat)
 {
 	if (pat.type == PatternType::PIANOROLL) return keysRetuned(pat.tuning, pat.keyMap);
 	return pat.type == PatternType::HARMONY && !pat.tuning.isTwelveTet();
+}
+
+// What a pattern's unnamed rows show: its setting, or the default where the setting is
+// not one the pattern can use. (Cents say nothing in an untuned pattern, but the
+// setting is kept for when it is tuned again.) Never Auto.
+inline RowLabels patternRowLabels(const Pattern& p)
+{
+	const bool drum = p.type == PatternType::DRUM;
+	switch (p.rowLabels) {
+	case RowLabels::Numbers:
+		if (p.type != PatternType::HARMONY) return RowLabels::Numbers;
+		break;
+	case RowLabels::Cents:
+		if (patternIsTuned(p)) return RowLabels::Cents;
+		break;
+	case RowLabels::NoteNames: return RowLabels::NoteNames;
+	case RowLabels::Auto:      break;
+	}
+	return drum ? RowLabels::Numbers : RowLabels::NoteNames;
+}
+
+// What the label menu switches to next: note names, cents if the pattern is tuned,
+// MIDI numbers if its rows are MIDI notes, and round again. The same as now when
+// there is nothing else to show.
+inline RowLabels patternNextRowLabels(const Pattern& p)
+{
+	const bool numbers = p.type != PatternType::HARMONY;
+	switch (patternRowLabels(p)) {
+	case RowLabels::NoteNames:
+		if (patternIsTuned(p)) return RowLabels::Cents;
+		return numbers ? RowLabels::Numbers : RowLabels::NoteNames;
+	case RowLabels::Cents:
+		return numbers ? RowLabels::Numbers : RowLabels::NoteNames;
+	default:
+		return RowLabels::NoteNames;
+	}
 }
 
 // MIDI pitch a stored note sounds at. A pianoroll pattern keeps the MIDI key

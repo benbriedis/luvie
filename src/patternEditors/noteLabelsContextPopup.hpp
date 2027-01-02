@@ -7,6 +7,7 @@
 #include "modern/contextMenuPopup.hpp"
 #include "parameterSubmenu.hpp"
 #include "midiLearn.hpp"
+#include "patternData.hpp"   // RowLabels
 #include <functional>
 #include <string>
 #include <vector>
@@ -15,9 +16,11 @@ class NoteLabelsContextPopup : public ContextMenuPopup {
     std::function<void(const char*)> pendingOnSelect;
     std::function<void()>            pendingOnRemove;
     std::function<void()>            pendingOnRename;
-    std::function<void()>            pendingOnToggleLabels;
+    std::function<void()>            pendingOnResetName;
+    std::function<void()>            pendingOnNextLabels;
     std::function<bool(const char*)> hasFn_;
     ModernButton*                    renameBtn = nullptr;
+    ModernButton*                    resetNameBtn = nullptr;
     ModernButton*                    labelsBtn = nullptr;
     ModernButton*                    addBtn    = nullptr;
     ModernButton*                    removeBtn = nullptr;
@@ -54,15 +57,16 @@ public:
     // "Edit parameter" and "New (MIDI learn)". Without it they never show.
     ParamMenuActions* paramActions = nullptr;
 
-    NoteLabelsContextPopup() : ContextMenuPopup(popW, 7*30+2) {
+    NoteLabelsContextPopup() : ContextMenuPopup(popW, 8*30+2) {
         renameBtn = addItem(0, "Rename");
-        labelsBtn = addItem(1, "Show note names");
-        addBtn    = addItem(2, "Add automation");
+        resetNameBtn = addItem(1, "Reset note name");
+        labelsBtn = addItem(2, "Show note names");
+        addBtn    = addItem(3, "Add automation");
         addBtn->setSubmenuArrow(true);
-        removeBtn = addItem(3, "Remove automation");
-        editBtn       = addItem(4, "Edit parameter");
-        learnBtn      = addItem(5, "MIDI learn");
-        clearLearnBtn = addItem(6, "Clear MIDI learn");
+        removeBtn = addItem(4, "Remove automation");
+        editBtn       = addItem(5, "Edit parameter");
+        learnBtn      = addItem(6, "MIDI learn");
+        clearLearnBtn = addItem(7, "Clear MIDI learn");
 
         editBtn->callback([](Fl_Widget*, void* d) {
             auto* self = static_cast<NoteLabelsContextPopup*>(d);
@@ -76,10 +80,15 @@ public:
             self->hide();
             if (self->pendingOnRename) self->pendingOnRename();
         }, this);
+        resetNameBtn->callback([](Fl_Widget*, void* d) {
+            auto* self = static_cast<NoteLabelsContextPopup*>(d);
+            self->hide();
+            if (self->pendingOnResetName) self->pendingOnResetName();
+        }, this);
         labelsBtn->callback([](Fl_Widget*, void* d) {
             auto* self = static_cast<NoteLabelsContextPopup*>(d);
             self->hide();
-            if (self->pendingOnToggleLabels) self->pendingOnToggleLabels();
+            if (self->pendingOnNextLabels) self->pendingOnNextLabels();
         }, this);
         addBtn->callback([](Fl_Widget*, void* d) {
             static_cast<NoteLabelsContextPopup*>(d)->doShowParamSubmenu();
@@ -120,12 +129,17 @@ public:
         hide();
     }
 
-    // Switching unnamed rows between MIDI numbers and note names, for the
-    // editors that have them; empty hides the item. Set before each open().
-    // showingNoteNames picks the item's label.
-    void setLabelsToggle(std::function<void()> onToggle, bool showingNoteNames) {
-        pendingOnToggleLabels = std::move(onToggle);
-        labelsBtn->label(showingNoteNames ? "Show MIDI numbers" : "Show note names");
+    // Taking away the name the row was given, if it has one; empty hides the item. Set
+    // before each open().
+    void setResetName(std::function<void()> onReset) { pendingOnResetName = std::move(onReset); }
+
+    // Relabelling unnamed rows with the next of the things they can show; empty hides
+    // the item. Set before each open(). `next` is what it will show.
+    void setNextLabels(std::function<void()> onNext, RowLabels next) {
+        pendingOnNextLabels = std::move(onNext);
+        labelsBtn->label(next == RowLabels::Cents   ? "Show cents"
+                       : next == RowLabels::Numbers ? "Show MIDI numbers"
+                                                    : "Show note names");
     }
 
     // The instrument the pattern plays and its own parameters, for the parameter
@@ -167,7 +181,8 @@ public:
             shown++;
         };
         place(renameBtn, (bool)pendingOnRename);
-        place(labelsBtn, (bool)pendingOnToggleLabels);
+        place(resetNameBtn, (bool)pendingOnResetName);
+        place(labelsBtn, (bool)pendingOnNextLabels);
         place(addBtn,    true);
         place(removeBtn, (bool)pendingOnRemove);
         place(editBtn,       canEdit);
