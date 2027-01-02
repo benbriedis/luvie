@@ -91,6 +91,17 @@ inline bool keySplitAccepts(KeySplit split, int splitNote, int note)
     }
 }
 
+// The key an instrument plays for key `key` of its keyboard: moved by whole octaves and
+// by notes, which are simply keys, whatever they are tuned to. -1 past either end of
+// the MIDI range.
+inline constexpr int kMaxTransposeOctaves = 5;
+inline constexpr int kMaxTransposeNotes   = 11;
+inline int transposedKey(int key, int octaves, int notes)
+{
+    const int k = key + 12 * octaves + notes;
+    return k < 0 || k > 127 ? -1 : k;
+}
+
 struct JackInstrument {
     int         id                = 0;   // timeline Instrument ID (0 if unset)
     std::string name;
@@ -111,6 +122,10 @@ struct JackInstrument {
     // Whether what is played on its input is sent straight on to its output, as
     // played — heard whether or not any of its patterns is being edited or recorded.
     bool        passThrough       = true;
+    // Moves the keys played on its input, on this side of the split, before anything
+    // else has them: what is heard, lit and recorded is the moved key.
+    int         transposeOctaves  = 0;
+    int         transposeNotes    = 0;
 };
 
 // App-level state that gets persisted to / loaded from disk.

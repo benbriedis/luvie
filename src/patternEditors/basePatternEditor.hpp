@@ -121,6 +121,11 @@ public:
     void clearLiveNotes() { labelsLiveNotes().clear(); }
     // Instrument of the currently selected track's pattern (0 if none).
     int currentInstrumentId() const;
+    // How far the song's concert pitch moves this pattern's notes, in semitones.
+    double currentConcertShift() const;
+    // Sound a fractional MIDI pitch briefly on the pattern's instrument: exactly, on a
+    // port that can, or as the nearest key.
+    void auditionPitch(double pitch);
     // Flexible-bars recording has lengthened pattern `patId` and the playhead is at
     // `headBeat` in it. If that is the pattern on screen, keep the head in view as
     // the grid outgrows the viewport.

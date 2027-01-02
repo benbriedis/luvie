@@ -235,6 +235,8 @@ public:
     // Likewise its imported keyboard maps (Timeline::customKeyMaps).
     int  addCustomKeyMap(KeyMap m);
     void removeCustomKeyMap(int index);
+    // What A4 is tuned to, in Hz, kept within kMin/kMaxConcertPitch.
+    void setConcertPitch(double hz);
 
     // Track management
     int  addTrack(int instrumentId = 0, int patternId = 0, int atIndex = -1);

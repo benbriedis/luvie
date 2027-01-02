@@ -4,6 +4,7 @@
 #include "patternPanel.hpp"
 #include "observableInstrument.hpp"
 #include "chords.hpp"
+#include "harmonyLabels.hpp"
 #include "timeSettings.hpp"
 #include "panelStyle.hpp"
 #include "inlineEditDispatch.hpp"
@@ -566,6 +567,7 @@ void PatternPanel::refreshGear()
     if (patternIsTuned(*p)) {
         tip += "\nTuning: " + (p->tuning.isTwelveTet() ? std::string("12-TET") : p->tuning.name);
         if (!p->keyMap.isDefault()) tip += "\nKeyboard map: " + p->keyMap.name;
+        else                        tip += "\nRoot: " + tunedPitchName(p->keyMap.middleKey, true);
     }
     auto& gear = timeControls.divSec.gearBtn;
     gear.copy_tooltip(tip.c_str());

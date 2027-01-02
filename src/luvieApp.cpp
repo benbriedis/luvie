@@ -191,6 +191,15 @@ bool LuvieApp::instrumentHears(int instrId, int slot, const uint8_t* data, int l
     return true;
 }
 
+int LuvieApp::playedKey(int instrId, int slot, const uint8_t* data) const
+{
+    if (auto it = heldNotes_.find(heldKey(slot, data)); it != heldNotes_.end())
+        if (auto p = it->second.played.find(instrId); p != it->second.played.end())
+            return p->second;
+    const int key = data[1] & 0x7F;
+    return outputsOverlay ? outputsOverlay->instrumentKey(instrId, key) : key;
+}
+
 std::vector<int> LuvieApp::passThroughInstruments(int slot, const uint8_t* data, int len) const
 {
     std::vector<int> ids;
@@ -989,7 +998,12 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         // splits, not this, that keep it out of the instrument being played.
         if (harmonyRootTrigger_ >= 0 && status == 0x90 && len >= 3 && (data[2] & 0x7F) > 0
             && patternPanel && instrumentHears(harmonyRootTrigger_, slot, data, len))
-            patternPanel->setRootFromMidi(data[1] & 0x7F);
+        {
+            // Transposed like any key of its instrument's. One that would go off the end
+            // of the keyboard is left where it is.
+            const int k = playedKey(harmonyRootTrigger_, slot, data);
+            patternPanel->setRootFromMidi(k >= 0 ? k : data[1] & 0x7F);
+        }
 
         // Controllers: MIDI learn decides what they are. Checked before the target,
         // because learning and the labels' live values work from any tab.
@@ -1050,7 +1064,16 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
             if (heard.empty() && luvieDebug())
                 fprintf(stderr, "[luvie] passthru: no instrument (none with Pass through "
                                 "on this input)\n");
-            for (int i : heard) auditioner.passThrough(i, data, len);
+            for (int i : heard) {
+                // Poly aftertouch is for a key, so goes where the key went.
+                uint8_t msg[3] = {data[0], data[1], uint8_t(len > 2 ? data[2] : 0)};
+                if (status == 0xA0) {
+                    const int k = playedKey(i, slot, data);
+                    if (k < 0) continue;
+                    msg[1] = uint8_t(k);
+                }
+                auditioner.passThrough(i, msg, std::min(len, 3));
+            }
             return;
         }
         if (status != 0x90 && status != 0x80) return;
@@ -1058,16 +1081,22 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         const int vel   = (status == 0x90 && len >= 3) ? (data[2] & 0x7F) : 0;
         const int key   = heldKey(slot, data);
 
+        // From here on a key is the one its instrument plays for it, transposed: lit,
+        // recorded and sounded as that. -1 is off the end of the keyboard.
+        auto played = [&](int instr) { return playedKey(instr, slot, data); };
+
         // Velocity 0 is a note-off by the running-status convention.
         if (vel == 0) {
-            if (midiTarget && accepted) midiTarget->liveNoteOff(pitch);
+            if (const int k = played(midiInInstrument()); midiTarget && accepted && k >= 0)
+                midiTarget->liveNoteOff(k);
             recorders.forEachRecording([&](PatternRecorder& r) {
-                if (instrumentAccepts(r.instrumentId(), slot, data, len)) r.noteOff(pitch);
+                const int k = played(r.instrumentId());
+                if (k >= 0 && instrumentAccepts(r.instrumentId(), slot, data, len)) r.noteOff(k);
             });
             // Released on exactly the instruments the key went down on.
             auto it = heldNotes_.find(key);
             if (it == heldNotes_.end()) return;
-            for (int i : it->second) auditioner.noteOff(i, pitch);
+            for (int i : it->second.heard) auditioner.noteOff(i, played(i));
             heldNotes_.erase(it);
             return;
         }
@@ -1075,28 +1104,42 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         // A key already down is struck again without a note-off in between: end
         // the note it left sounding first, so nothing hangs.
         if (auto it = heldNotes_.find(key); it != heldNotes_.end()) {
-            for (int i : it->second) auditioner.noteOff(i, pitch);
+            for (int i : it->second.heard) auditioner.noteOff(i, played(i));
             heldNotes_.erase(it);
         }
+        HeldKey held;
+        if (outputsOverlay)
+            for (int i : outputsOverlay->instrumentIds())
+                held.played[i] = outputsOverlay->instrumentKey(i, pitch);
 
         // The editor showing lights the key, when this is its instrument's input...
-        if (midiTarget && accepted) midiTarget->liveNoteOn(pitch);
+        if (const int k = played(midiInInstrument()); midiTarget && accepted && k >= 0)
+            midiTarget->liveNoteOn(k);
         // ...every armed pattern whose input it is records it...
         recorders.forEachRecording([&](PatternRecorder& r) {
-            if (instrumentAccepts(r.instrumentId(), slot, data, len)) r.noteOn(pitch, vel);
+            const int k = played(r.instrumentId());
+            if (k >= 0 && instrumentAccepts(r.instrumentId(), slot, data, len)) r.noteOn(k, vel);
         });
         // ...and it sounds, as played, on every instrument with Pass through on that
         // it is the input of, whatever is on screen and whether or not it is armed.
-        std::vector<int> heard = passThroughInstruments(slot, data, len);
-        if (heard.empty()) return;
-        // ...in the tuning of the pianoroll pattern it is being played into.
-        for (int i : heard) {
-            const Pattern* pat = livePianoroll(i);
-            if (!pat || !patternIsTuned(*pat)) { auditioner.noteOn(i, pitch, vel); continue; }
-            const double tuned = keyPitch(pat->tuning, pat->keyMap, pitch);
-            if (tuned >= 0.0) auditioner.noteOn(i, pitch, vel, tuned);   // else a silent key
+        for (int i : passThroughInstruments(slot, data, len)) {
+            const int k = played(i);
+            if (k < 0) continue;
+            // In the tuning of the pianoroll pattern it is being played into, and at the
+            // song's concert pitch.
+            const Pattern* pat   = livePianoroll(i);
+            const double   shift = song_ ? concertShift(song_->get(), i) : 0.0;
+            if (shift != 0.0 || (pat && patternIsTuned(*pat))) {
+                const double pitch = pat ? keyPitch(pat->tuning, pat->keyMap, k, shift)
+                                         : keyPitch(Tuning{}, KeyMap{}, k, shift);
+                if (pitch < 0.0) continue;   // a silent key
+                auditioner.noteOn(i, k, vel, pitch);
+            } else {
+                auditioner.noteOn(i, k, vel);
+            }
+            held.heard.push_back(i);
         }
-        heldNotes_[key] = std::move(heard);
+        heldNotes_[key] = std::move(held);
     });
 
     recorders.setContext(pattern, transport, &loopMgr);

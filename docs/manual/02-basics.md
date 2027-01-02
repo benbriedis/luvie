@@ -85,7 +85,14 @@ effect immediately. The choice isn't remembered, so Luvie always starts in 'Ligh
 
 ## Custom tunings
 
-Choose 'Custom tunings' from the Settings Menu to import tunings from files in the
+**Concert pitch**, at the top of 'Custom tunings' in the Settings Menu, is the frequency
+of the A above middle C (A4), which the whole project is tuned from. It is normally 440 Hz.
+It moves every pattern and what you play live, except drumkits and the keys tuned by an
+imported keyboard map, which has a frequency of its own. To be heard exactly, an instrument
+needs a [MIDI 2.0 port](03-io.md#midi-20-ports). Any other port plays the nearest ordinary
+note, so a small change is not heard there, and a large one moves notes by whole semitones.
+
+The same window is where you import tunings from files in the
 formats of Scala, the tuning program:
 
 - **Scales** (.scl) give the steps of a tuning. Thousands are freely available. The

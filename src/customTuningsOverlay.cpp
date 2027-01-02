@@ -4,6 +4,7 @@
 #include "customTuningsOverlay.hpp"
 #include "gridScrollPane.hpp"
 #include "modernButton.hpp"
+#include "modernValueInput.hpp"
 #include "observableSong.hpp"
 #include "patternEditors/keyMap.hpp"
 #include "patternEditors/tuning.hpp"
@@ -25,7 +26,12 @@ constexpr int buttonDy = introH + 4;
 constexpr int listDy   = buttonDy + buttonH + 20;   // column headings
 constexpr int rowH     = 26;
 constexpr int sectionGap = 28;
-constexpr int scalesY  = OverlayWindow::headerH + 12;
+constexpr int concertY = OverlayWindow::headerH + 12;
+constexpr int concertLabelW = 126;   // "Concert pitch: A4 ="
+constexpr int concertInputW = 64;
+constexpr int concertInputH = 24;
+constexpr int concertH = introH + 4 + concertInputH;
+constexpr int scalesY  = concertY + concertH + sectionGap;
 constexpr int col1W    = 100;    // Steps / Keys
 constexpr int col2W    = 150;    // Repeats at / Tuned from
 constexpr int removeSz = 22;
@@ -69,6 +75,17 @@ CustomTuningsOverlay::CustomTuningsOverlay(int x, int y, int w, int h, Observabl
         b->setBorderWidth(1);
         return b;
     };
+    concertInput_ = new ModernValueInput(pad + concertLabelW, 0, concertInputW, concertInputH);
+    concertInput_->range(kMinConcertPitch, kMaxConcertPitch);
+    concertInput_->step(1, 10);
+    concertInput_->textsize(12);
+    concertInput_->tooltip("Type a frequency, or drag");
+    // One edit when a drag ends or a typed number is finished, not one per step.
+    concertInput_->when(FL_WHEN_RELEASE | FL_WHEN_ENTER_KEY);
+    concertInput_->callback([](Fl_Widget*, void* d) {
+        auto* self = static_cast<CustomTuningsOverlay*>(d);
+        self->song_->setConcertPitch(self->concertInput_->value());
+    }, this);
     importScaleBtn_ = button("Import .scl\u2026");
     importScaleBtn_->callback([](Fl_Widget*, void* d) {
         static_cast<CustomTuningsOverlay*>(d)->importScales();
@@ -78,6 +95,10 @@ CustomTuningsOverlay::CustomTuningsOverlay(int x, int y, int w, int h, Observabl
         static_cast<CustomTuningsOverlay*>(d)->importMaps();
     }, this);
     onTheme([this] {
+        concertInput_->color(inputBgCol());
+        concertInput_->textcolor(textCol());
+        concertInput_->cursor_color(textCol());
+        concertInput_->setBorderColor(borderCol());
         for (auto* b : {importScaleBtn_, importMapBtn_}) {
             b->labelcolor(textCol());
             b->color(buttonBgCol());
@@ -87,6 +108,7 @@ CustomTuningsOverlay::CustomTuningsOverlay(int x, int y, int w, int h, Observabl
             for (auto* b : *list) b->color(bgCol());
     });
     end();
+    concertInput_->value(song_->get().concertPitch);
     song_->addObserver(this);
     rebuildRows();
     hide();
@@ -103,6 +125,8 @@ int CustomTuningsOverlay::mapsY()     const { return scalesY + sectionH(numScale
 
 void CustomTuningsOverlay::onTimelineChanged()
 {
+    if (concertInput_->value() != song_->get().concertPitch)
+        concertInput_->value(song_->get().concertPitch);
     // Most song edits leave the lists alone; only a change in their number moves
     // the buttons. A rename (undo of an import that renamed) just redraws.
     if ((int)removeScaleBtns_.size() != numScales() || (int)removeMapBtns_.size() != numMaps())
@@ -204,6 +228,7 @@ void CustomTuningsOverlay::placeWidgets()
             btns[i]->position(right - removeSz - 4,
                               top + listDy + (i + 1) * rowH + (rowH - removeSz) / 2);
     };
+    concertInput_->position(pad + concertLabelW, concertY - scrollY_ + introH + 4);
     place(scalesY, importScaleBtn_, removeScaleBtns_);
     place(mapsY(), importMapBtn_,   removeMapBtns_);
 }
@@ -251,6 +276,19 @@ void CustomTuningsOverlay::drawStaticContent(int sy, int sbW)
             fl_draw(rows[i].col2.c_str(), col2X, y, col2W, rowH, FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         }
     };
+
+    fl_font(FL_HELVETICA, 12);
+    fl_color(subTextCol());
+    fl_draw("What the whole song is tuned to, drums aside. To be heard, other than 440 Hz needs "
+            "instruments on MIDI 2.0 ports. Patterns using a keyboard map are tuned from the "
+            "map's own pitch.",
+            pad, concertY - sy, right - pad, introH, FL_ALIGN_LEFT | FL_ALIGN_TOP | FL_ALIGN_WRAP);
+    const int concertRowY = concertY - sy + introH + 4;
+    fl_color(textCol());
+    fl_draw("Concert pitch: A4 =", pad, concertRowY, concertLabelW, concertInputH,
+            FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    fl_draw("Hz", pad + concertLabelW + concertInputW + 6, concertRowY, 30, concertInputH,
+            FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
     std::vector<Row> scales, maps;
     for (const Tuning& t : song_->get().customScales)

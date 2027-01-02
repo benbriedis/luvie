@@ -53,7 +53,7 @@ public:
     std::function<void(int)> onRowClicked;   // visual row clicked → MIDI pitch
     // As onRowClicked, for a tuned pattern's row: the nearest key and the exact
     // pitch as Pitch 7.9. Used instead of onRowClicked when set and tuned.
-    std::function<void(int, int32_t)> onTunedRowClicked;
+    std::function<void(double)> onTunedRowClicked;
     // Notes arriving on the MIDI input, lit on every row that sounds that pitch.
     // A pitch outside the chord has no row, so it is heard but not shown.
     LiveNoteLights           liveNotes{this};

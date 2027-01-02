@@ -1098,6 +1098,14 @@ int ObservableSong::addCustomKeyMap(KeyMap m)
     return (int)maps.size() - 1;
 }
 
+void ObservableSong::setConcertPitch(double hz)
+{
+    hz = std::clamp(hz, kMinConcertPitch, kMaxConcertPitch);
+    if (hz == data.concertPitch) return;
+    data.concertPitch = hz;
+    notify();
+}
+
 void ObservableSong::removeCustomKeyMap(int index)
 {
     if (index < 0 || index >= (int)data.customKeyMaps.size()) return;

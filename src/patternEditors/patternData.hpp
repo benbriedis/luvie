@@ -211,15 +211,16 @@ inline int patternNoteMidi(const Pattern& pat, const Note& note, int chordIndex)
 // Fractional MIDI pitch a stored note sounds at (69.0 = A4), clamped to the MIDI
 // range. Every note of an untuned pattern is a whole number; a tuned one's lie
 // between. -1 for a pianoroll note that makes no sound: its key is left out of the
-// key map, or tuned out of range. chordIndex as for patternNoteMidi().
-// Allocation-free.
-inline double patternNotePitch(const Pattern& pat, const Note& note, int chordIndex)
+// key map, or tuned out of range. chordIndex as for patternNoteMidi(), shift as for
+// keyPitch(). Allocation-free.
+inline double patternNotePitch(const Pattern& pat, const Note& note, int chordIndex,
+                               double shift = 0.0)
 {
 	if (pat.type == PatternType::PIANOROLL)
-		return keyPitch(pat.tuning, pat.keyMap, note.row);
-	if (pat.tuning.isTwelveTet())
-		return patternNoteMidi(pat, note, chordIndex);
-	return tunedNotePitch(pat, note);
+		return keyPitch(pat.tuning, pat.keyMap, note.row, shift);
+	const double pitch = pat.tuning.isTwelveTet() ? patternNoteMidi(pat, note, chordIndex)
+	                                              : tunedNotePitch(pat, note);
+	return std::clamp(pitch + shift, 0.0, 127.0);
 }
 
 #endif

@@ -55,6 +55,7 @@ static constexpr int splitNoteW        = 60;
 static constexpr int splitLearnW       = 90;
 // "Pass through", at the end of the same sub-row.
 static constexpr int passThroughW      = 100;
+static constexpr int transposeChoiceW  = 56;
 
 static constexpr int drumRowH          = 32;
 static constexpr int drumBtnH          = 22;
@@ -521,7 +522,8 @@ void OutputsOverlay::setInstruments(const std::vector<InstrumentInfo>& instrs) {
                                 ci.gm1Instrument,
                                 ci.inputName,
                                 std::clamp(ci.inputChannel, 0, 16),
-                                ci.split, std::clamp(ci.splitNote, 0, 127), ci.passThrough});
+                                ci.split, std::clamp(ci.splitNote, 0, 127), ci.passThrough,
+                                ci.transposeOctaves, ci.transposeNotes});
     rebuildInstrumentRows();
 }
 
@@ -536,7 +538,8 @@ std::vector<OutputsOverlay::InstrumentInfo> OutputsOverlay::getInstruments() con
         result.push_back({instr.id, instr.name, instr.portName, instr.midiChannel, instr.drumMap,
                           instr.isDrum, instr.programNumber, instr.bankMsb, instr.bankLsb,
                           instr.gm1Instrument, instr.inputName, instr.inputChannel,
-                          instr.split, instr.splitNote, instr.passThrough});
+                          instr.split, instr.splitNote, instr.passThrough,
+                          instr.transposeOctaves, instr.transposeNotes});
     return result;
 }
 
@@ -559,6 +562,14 @@ bool OutputsOverlay::instrumentPassesThrough(int instrId) const
     for (const auto& instr : instruments_)
         if (instr.id == instrId) return instr.passThrough;
     return false;
+}
+
+int OutputsOverlay::instrumentKey(int instrId, int key) const
+{
+    for (const auto& instr : instruments_)
+        if (instr.id == instrId)
+            return transposedKey(key, instr.transposeOctaves, instr.transposeNotes);
+    return key;
 }
 
 std::vector<int> OutputsOverlay::instrumentIds() const
@@ -971,6 +982,11 @@ void OutputsOverlay::rebuildInstrumentRows() {
         if (row.splitNoteLabel)  discard(row.splitNoteLabel);
         if (row.splitLearnBtn)   discard(row.splitLearnBtn);
         if (row.passThroughCheck) discard(row.passThroughCheck);
+        if (row.transposeLabel)  discard(row.transposeLabel);
+        if (row.octavesLabel)    discard(row.octavesLabel);
+        if (row.octavesChoice)   discard(row.octavesChoice);
+        if (row.notesLabel)      discard(row.notesLabel);
+        if (row.notesChoice)     discard(row.notesChoice);
         if (row.outputLabel)     discard(row.outputLabel);
         if (row.outChanLabel)    discard(row.outChanLabel);
     }
@@ -1029,7 +1045,7 @@ void OutputsOverlay::rebuildInstrumentRows() {
         ModernButton* exp  = nullptr;
         ModernButton* clr  = nullptr;
         if (drum) {
-            const int drumBtnY = y + rowH + 4 * progRowH + (drumRowH - drumBtnH) / 2;
+            const int drumBtnY = y + rowH + 5 * progRowH + (drumRowH - drumBtnH) / 2;
 
             const int drumStartX = subChildX;
             imp = new ModernButton(drumStartX, drumBtnY, drumImportW, drumBtnH, "Import drum map");
@@ -1156,8 +1172,42 @@ void OutputsOverlay::rebuildInstrumentRows() {
                           "unquantised. With a split, only this instrument's side of it.");
         passThru->callback(passThroughCb, this);
 
+        // Transpose sub-row: moves the keys played here, before anything else.
+        const int trWidY = inWidY + progRowH;
+        int tx = subChildX;
+        auto transposeLabel = [&](const char* text, int lw) {
+            auto* b = new Fl_Box(tx, trWidY, lw, progBtnH, text);
+            b->box(FL_NO_BOX);
+            b->labelcolor(subTextCol());
+            b->labelsize(11);
+            b->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+            tx += lw;
+            return b;
+        };
+        // Highest first, so that up the list is up the keyboard.
+        auto transposeChoice = [&](int max, int value, const char* tip) {
+            auto* c = new ModernChoice(tx, trWidY, transposeChoiceW, progBtnH);
+            styleChoice(c);
+            c->textsize(11);
+            for (int n = max; n >= -max; --n)
+                c->add(n == 0 ? "0" : ((n > 0 ? "+" : "\u2212") + std::to_string(std::abs(n))).c_str());
+            c->value(max - value);
+            c->tooltip(tip);
+            c->callback(transposeCb, this);
+            tx += transposeChoiceW + 16;
+            return c;
+        };
+        auto* trLbl  = transposeLabel("Transpose", 72);
+        auto* octLbl = transposeLabel("Octaves", 50);
+        auto* octCh  = transposeChoice(kMaxTransposeOctaves, instruments_[i].transposeOctaves,
+                                       "Move the keys played on this instrument up or down "
+                                       "by octaves (12 keys)");
+        auto* notLbl = transposeLabel("Notes", 38);
+        auto* notCh  = transposeChoice(kMaxTransposeNotes, instruments_[i].transposeNotes,
+                                       "Move them by single keys as well");
+
         // MIDI output sub-row — where the instrument sends, laid out to match
-        const int outSubY = inSubY + progRowH;
+        const int outSubY = inSubY + 2 * progRowH;
         const int outWidY = outSubY + (progRowH - progBtnH) / 2;
 
         int ox = subRowX;
@@ -1286,9 +1336,10 @@ void OutputsOverlay::rebuildInstrumentRows() {
                               bankLbl, msbLbl, lsbLbl, progLbl, gm1Lbl,
                               inLbl, inCh, inChanLbl, inChanCh,
                               splitLbl, splitCh, splitNoteLbl, splitLearn, passThru,
+                              trLbl, octLbl, octCh, notLbl, notCh,
                               outLbl, outChanLbl, instruments_[i].name});
         updateSplitRow(i);
-        y += rowH + 4 * progRowH + (drum ? drumRowH : 0);
+        y += rowH + 5 * progRowH + (drum ? drumRowH : 0);
     }
     instrPane_->end();
 
@@ -1580,6 +1631,18 @@ void OutputsOverlay::passThroughCb(Fl_Widget* w, void* d) {
     }
 }
 
+void OutputsOverlay::transposeCb(Fl_Widget* w, void* d) {
+    auto* self = static_cast<OutputsOverlay*>(d);
+    for (int i = 0; i < (int)self->instrRows_.size(); i++) {
+        const InstrumentRow& row = self->instrRows_[i];
+        if (w != row.octavesChoice && w != row.notesChoice) continue;
+        self->instruments_[i].transposeOctaves = kMaxTransposeOctaves - row.octavesChoice->value();
+        self->instruments_[i].transposeNotes   = kMaxTransposeNotes - row.notesChoice->value();
+        if (self->onInstrumentsChanged) self->onInstrumentsChanged();
+        return;
+    }
+}
+
 void OutputsOverlay::splitLearnCb(Fl_Widget* w, void* d) {
     auto* self = static_cast<OutputsOverlay*>(d);
     for (int i = 0; i < (int)self->instrRows_.size(); i++) {
@@ -1830,6 +1893,7 @@ std::vector<Fl_Widget*> OutputsOverlay::getFocusOrder() const {
         add(row.nameInput); add(row.deleteBtn);
         add(row.inputChoice); add(row.inChanChoice);
         add(row.splitChoice); add(row.splitLearnBtn); add(row.passThroughCheck);
+        add(row.octavesChoice); add(row.notesChoice);
         add(row.portChoice);  add(row.midiChanChoice);
     }
     add(addDrumInstrBtn);

@@ -85,6 +85,18 @@ void BasePatternEditor::setPatternPlayhead(ITransport* t, ObservablePattern* pat
     playhead.setPatternTrack(trackIndex);
 }
 
+double BasePatternEditor::currentConcertShift() const
+{
+    return pattern ? concertShift(pattern->get(), currentInstrumentId()) : 0.0;
+}
+
+void BasePatternEditor::auditionPitch(double pitch)
+{
+    if (auditioner && pitch >= 0.0)
+        auditioner->play(currentInstrumentId(), (int)std::lround(pitch), 100, 0.5f,
+                         (int32_t)std::lround(pitch * 512.0));
+}
+
 int BasePatternEditor::currentInstrumentId() const
 {
     if (!pattern) return 0;
@@ -136,7 +148,10 @@ void BasePatternEditor::setAuditioner(NoteAuditioner* a)
 {
     auditioner = a;
     labelsSetOnRowClicked([this](int midi) {
-        if (auditioner && midi >= 0)
+        if (!auditioner || midi < 0) return;
+        if (const double shift = currentConcertShift(); shift != 0.0)
+            auditionPitch(std::clamp(midi + shift, 0.0, 127.0));
+        else
             auditioner->play(currentInstrumentId(), midi, 100, 0.5f);
     });
 }

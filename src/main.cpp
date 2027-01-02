@@ -430,7 +430,8 @@ static int luvieMain(int argc, char **argv) {
             instrs.push_back({c.id, c.name, c.portName, c.midiChannel, c.drumMap,
                               c.isDrum, c.programNumber, c.bankMsb, c.bankLsb,
                               c.gm1Instrument, c.inputName, c.inputChannel,
-                              c.split, c.splitNote, c.passThrough});
+                              c.split, c.splitNote, c.passThrough,
+                              c.transposeOctaves, c.transposeNotes});
         connOverlay->setInstruments(instrs);
         app.pushInstruments();
         syncPorts();
@@ -451,7 +452,8 @@ static int luvieMain(int argc, char **argv) {
                                              ci.isDrum,
                                              ci.programNumber, ci.bankMsb, ci.bankLsb,
                                              ci.gm1Instrument, ci.inputName, ci.inputChannel,
-                                             ci.split, ci.splitNote, ci.passThrough});
+                                             ci.split, ci.splitNote, ci.passThrough,
+                                             ci.transposeOctaves, ci.transposeNotes});
     };
 
     // Let the menu's Import/Export include the outputs section.

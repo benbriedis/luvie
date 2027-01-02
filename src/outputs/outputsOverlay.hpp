@@ -72,6 +72,8 @@ class OutputsOverlay : public OverlayWindow {
         KeySplit split         = KeySplit::None;
         int  splitNote         = 60;
         bool passThrough       = true;
+        int  transposeOctaves  = 0;
+        int  transposeNotes    = 0;
     };
     struct InstrumentRow {
         Fl_Box*       typeLabel      = nullptr;
@@ -102,6 +104,11 @@ class OutputsOverlay : public OverlayWindow {
         Fl_Box*       splitNoteLabel  = nullptr;
         ModernButton* splitLearnBtn   = nullptr;
         Fl_Check_Button* passThroughCheck = nullptr;
+        Fl_Box*       transposeLabel  = nullptr;
+        Fl_Box*       octavesLabel    = nullptr;
+        Fl_Choice*    octavesChoice   = nullptr;
+        Fl_Box*       notesLabel      = nullptr;
+        Fl_Choice*    notesChoice     = nullptr;
         Fl_Box*       outputLabel     = nullptr;
         Fl_Box*       outChanLabel    = nullptr;
         std::string   committedName;
@@ -192,6 +199,7 @@ class OutputsOverlay : public OverlayWindow {
     static void splitChoiceCb   (Fl_Widget*, void*);
     static void splitLearnCb    (Fl_Widget*, void*);
     static void passThroughCb   (Fl_Widget*, void*);
+    static void transposeCb     (Fl_Widget*, void*);
     static void deleteCb        (Fl_Widget*, void*);
     static void instrNameCb     (Fl_Widget*, void*);
     static void instrDeleteCb   (Fl_Widget*, void*);
@@ -256,6 +264,8 @@ public:
         KeySplit    split             = KeySplit::None;
         int         splitNote         = 60;
         bool        passThrough       = true;
+        int         transposeOctaves  = 0;
+        int         transposeNotes    = 0;
     };
     void setInstruments(const std::vector<InstrumentInfo>& instrs);
     std::vector<InstrumentInfo> getInstruments() const;
@@ -266,6 +276,9 @@ public:
     // Whether instrument `instrId` sends what it is played straight to its output.
     // False if there is no such instrument.
     bool instrumentPassesThrough(int instrId) const;
+    // The key instrument `instrId` plays for key `key` of its keyboard (transposedKey()),
+    // which is the key itself if there is no such instrument.
+    int instrumentKey(int instrId, int key) const;
     // Every instrument's id, in the list's order.
     std::vector<int> instrumentIds() const;
 

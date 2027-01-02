@@ -45,9 +45,8 @@ private:
     void labelsSetOnRowClicked(std::function<void(int)> fn) override {
         harmonyLabels.onRowClicked = std::move(fn);
         // A tuned row is auditioned at its exact pitch, on a port that can send it.
-        harmonyLabels.onTunedRowClicked = [this](int midi, int32_t pitch79) {
-            if (auditioner && midi >= 0)
-                auditioner->play(currentInstrumentId(), midi, 100, 0.5f, pitch79);
+        harmonyLabels.onTunedRowClicked = [this](double pitch) {
+            auditionPitch(std::clamp(pitch + currentConcertShift(), 0.0, 127.0));
         };
     }
     LiveNoteLights& labelsLiveNotes() override { return harmonyLabels.liveNotes; }

@@ -166,6 +166,7 @@ static json patternToJson(const Pattern& p) {
     };
     if (!p.tuning.isTwelveTet()) j["tuning"] = tuningToJson(p.tuning);
     if (!p.keyMap.isDefault())   j["keyMap"] = keyMapToJson(p.keyMap);
+    else if (p.keyMap != KeyMap{}) j["tuningRoot"] = p.keyMap.middleKey;
     return j;
 }
 
@@ -187,6 +188,7 @@ static Pattern patternFromJson(const json& j) {
     p.rowLabels    = (RowLabels)std::clamp(j.value("rowLabels", 0), 0, 3);
     if (j.contains("tuning")) p.tuning = tuningFromJson(j.at("tuning"));
     if (j.contains("keyMap")) p.keyMap = keyMapFromJson(j.at("keyMap"));
+    else if (j.contains("tuningRoot")) p.keyMap = standardKeyMap(j.value("tuningRoot", 60));
     // Zoom was once stored as an index into the panel's dropdown, which adding
     // x0.5 and x0.2 reordered. A song saved before that carries "zoom" instead,
     // so map its index back to the percentage it stood for.
@@ -411,6 +413,7 @@ static json timelineToJson(const Timeline& tl) {
         {"loopOrder",          jloop},
         {"customScales",       jscales},
         {"customKeyMaps",      jmaps},
+        {"concertPitch",       tl.concertPitch},
         {"selectedTrackIndex", tl.selectedTrackIndex},
         {"selectedLaneId",     tl.selectedLaneId},
     };
@@ -460,6 +463,8 @@ static Timeline timelineFromJson(const json& j) {
         KeyMap m = keyMapFromJson(jm);
         if (!m.isDefault()) tl.customKeyMaps.push_back(std::move(m));
     }
+    tl.concertPitch = std::clamp(j.value("concertPitch", kStandardConcertPitch),
+                                 kMinConcertPitch, kMaxConcertPitch);
     tl.selectedTrackIndex = j.value("selectedTrackIndex", -1);
     tl.selectedLaneId     = j.value("selectedLaneId", -1);
     return tl;
@@ -502,7 +507,9 @@ std::string appStateToJsonString(const AppState& state) {
                            {"gm1Instrument", c.gm1Instrument},
                            {"inputName", c.inputName}, {"inputChannel", c.inputChannel},
                            {"split", keySplitToString(c.split)}, {"splitNote", c.splitNote},
-                           {"passThrough", c.passThrough}});
+                           {"passThrough", c.passThrough},
+                           {"transposeOctaves", c.transposeOctaves},
+                           {"transposeNotes", c.transposeNotes}});
     }
     json jins = json::array();
     for (const auto& in : state.midiInputs)
@@ -717,6 +724,10 @@ bool appStateFromJsonString(const std::string& jsonStr, AppState& state) {
         ch.split             = keySplitFromString(jc.value("split", ""));
         ch.splitNote         = std::clamp(jc.value("splitNote", 60), 0, 127);
         ch.passThrough       = jc.value("passThrough", true);
+        ch.transposeOctaves  = std::clamp(jc.value("transposeOctaves", 0),
+                                          -kMaxTransposeOctaves, kMaxTransposeOctaves);
+        ch.transposeNotes    = std::clamp(jc.value("transposeNotes", 0),
+                                          -kMaxTransposeNotes, kMaxTransposeNotes);
         state.jackInstruments.push_back(std::move(ch));
     }
     return true;

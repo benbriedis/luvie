@@ -485,17 +485,22 @@ bool Sequencer::buildSnapshot(Snapshot& newSnap)
             }
         } else {
             int chordIndex = chordIndexForHash(pat->chordHash);
-            const bool tuned = patternIsTuned(*pat);
+            // Off the 12-TET keys, by its own tuning or the song's concert pitch.
+            const double shift = concertShift(tl, instrId);
+            const bool   tuned = patternIsTuned(*pat) || shift != 0.0;
             for (const Note& note : pat->notes) {
                 int32_t pitch79 = -1;
+                int     midi    = 0;
                 if (tuned) {
-                    const double pitch = patternNotePitch(*pat, note, chordIndex);
+                    const double pitch = patternNotePitch(*pat, note, chordIndex, shift);
                     if (pitch < 0.0) continue;   // a pianoroll key with no note on it
                     pitch79 = static_cast<int32_t>(
                         std::clamp(std::lround(pitch * 512.0), 0L, 65535L));
+                    midi = static_cast<int>(std::lround(pitch));
+                } else {
+                    midi = patternNoteMidi(*pat, note, chordIndex);
                 }
-                is.notes.push_back({patternNoteMidi(*pat, note, chordIndex),
-                                    note.beat, note.length, note.velocity, pitch79});
+                is.notes.push_back({midi, note.beat, note.length, note.velocity, pitch79});
             }
         }
     };

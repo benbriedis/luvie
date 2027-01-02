@@ -42,7 +42,9 @@ public:
     std::function<void(int)> onRowClicked;   // visual row clicked → MIDI pitch
     // As onRowClicked, for a tuned pattern: the pitch the key sounds. Not called for
     // a silent key.
-    std::function<void(double)> onTunedRowClicked;
+    std::function<void(int)> onTunedRowClicked;
+    // What a key sounds at a concert pitch `shift` semitones from the standard one.
+    double pitchOf(int key, double shift) const { return keyPitch(tuning, keyMap, key, shift); }
     LiveNoteLights           liveNotes{this}; // notes arriving on the MIDI input
 
     PianorollLabels(int x, int y, int w, int numRows, int rowHeight);
@@ -100,10 +102,8 @@ private:
     void labelsSetOnRightClick(std::function<void()> fn) override { labels.onRightClick = std::move(fn); }
     void labelsSetOnRowClicked(std::function<void(int)> fn) override {
         labels.onRowClicked = std::move(fn);
-        labels.onTunedRowClicked = [this](double pitch) {
-            if (auditioner)
-                auditioner->play(currentInstrumentId(), (int)std::lround(pitch), 100, 0.5f,
-                                 (int32_t)std::lround(pitch * 512.0));
+        labels.onTunedRowClicked = [this](int key) {
+            auditionPitch(labels.pitchOf(key, currentConcertShift()));
         };
     }
     std::function<void()> labelsRenameHandler() override;

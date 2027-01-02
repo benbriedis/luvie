@@ -250,8 +250,7 @@ int HarmonyLabels::handle(int event) {
                 if (onTunedRowClicked && !tuning.isTwelveTet()) {
                     const double pitch = pitchForRow(r);
                     if (pitch >= 0)
-                        onTunedRowClicked((int)std::lround(pitch),
-                                          (int32_t)std::lround(pitch * 512.0));
+                        onTunedRowClicked(pitch);
                 } else if (onRowClicked) {
                     onRowClicked(midiForRow(r));
                 }

@@ -324,7 +324,15 @@ private:
     // The instruments each held key was sent to, so its note-off reaches the same
     // ones even if what is on screen, or what is armed, has changed since. Keyed
     // by input slot, channel and pitch (heldKey).
-    std::map<int, std::vector<int>> heldNotes_;
+    struct HeldKey {
+        std::vector<int>   heard;
+        // The key each instrument plays for it, transposed (-1 for none). Kept, so that
+        // its release is of the same key if the transposition is changed meanwhile.
+        std::map<int, int> played;
+    };
+    std::map<int, HeldKey> heldNotes_;
+    // What instrument `instrId` plays for a message's key: as it went down, if it is held.
+    int playedKey(int instrId, int slot, const uint8_t* data) const;
     static int heldKey(int slot, const uint8_t* data) {
         return (slot << 16) | ((data[0] & 0x0F) << 8) | (data[1] & 0x7F);
     }

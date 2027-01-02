@@ -139,8 +139,7 @@ int PianorollLabels::handle(int event)
             if (rowAt(Fl::event_y(), midiNote, rowY, rowH)) {
                 flash(midiNote);
                 if (onTunedRowClicked && keysRetuned(tuning, keyMap)) {
-                    const double pitch = keyPitch(tuning, keyMap, midiNote);
-                    if (pitch >= 0.0) onTunedRowClicked(pitch);
+                    onTunedRowClicked(midiNote);
                 } else if (onRowClicked) {
                     onRowClicked(midiNote);
                 }

@@ -7,12 +7,17 @@
 #include "patternData.hpp"   // Note, DrumNote, ParamLane, Pattern, PatternType
 #include "timeSettings.hpp"  // BeatUnit
 #include "paramDefs.hpp"     // ParamDef
+#include <cmath>
 #include <string>
 #include <vector>
 
 // Song-level arrangement: how patterns are placed on tracks/lanes over time,
 // plus tempo/time-signature markers and the overall Timeline aggregate. The
 // per-pattern content structs live in patternEditors/patternData.hpp.
+
+inline constexpr double kStandardConcertPitch = 440.0;
+inline constexpr double kMinConcertPitch      = 380.0;
+inline constexpr double kMaxConcertPitch      = 480.0;
 
 struct Instrument {
     int         id;
@@ -109,6 +114,8 @@ struct Timeline {
 	// its patterns as they are. Keyboard maps (.kbm) work the same way.
 	std::vector<Tuning>        customScales;
 	std::vector<KeyMap>        customKeyMaps;
+	// What A4 is tuned to, in Hz. See concertShift().
+	double                     concertPitch       = kStandardConcertPitch;
 	int                        selectedTrackIndex = -1;
 	int                        selectedLaneId     = -1;
 
@@ -169,5 +176,15 @@ struct Timeline {
 		return track.lanes[0].patternId;
 	}
 };
+
+// How far the song's concert pitch moves instrument `instrId`'s notes, in semitones.
+// None for a drumkit, whose keys are drums rather than pitches. Allocation-free.
+inline double concertShift(const Timeline& tl, int instrId)
+{
+	if (tl.concertPitch == kStandardConcertPitch) return 0.0;
+	for (const auto& i : tl.instruments)
+		if (i.id == instrId && i.isDrum) return 0.0;
+	return 12.0 * std::log2(tl.concertPitch / kStandardConcertPitch);
+}
 
 #endif

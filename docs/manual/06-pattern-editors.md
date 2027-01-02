@@ -188,8 +188,11 @@ pattern uses anything but the standard tuning and keyboard.
 
 - **Tuning** offers the same microtonal, just intonation and custom tunings as the
   [harmony editor](07-harmony-editor.md)'s scale menu.
-- **Keyboard map** offers the maps the project has imported. 'Standard' starts the
-  tuning on middle C (C4) and puts each next step on the next key, black or white.
+- **Keyboard map** offers the maps the project has imported. 'Standard' puts each next
+  step of the tuning on the next key, black or white.
+- **Root** is the key the tuning starts on, normally middle C (C4). That key keeps its
+  usual pitch and the others are tuned from it. It applies to the 'Standard' map; an
+  imported map says for itself where the tuning starts. In 12-TET it makes no difference.
 
 Import scales (.scl) and maps (.kbm) under 'Custom tunings' in the
 [Settings Menu](02-basics.md#custom-tunings).

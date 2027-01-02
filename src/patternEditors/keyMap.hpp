@@ -21,7 +21,8 @@
 //
 // The default is the one Scala and most synths use when given a scale and no map:
 // neighbouring keys play neighbouring steps, and middle C (key 60) plays the
-// scale's root at its usual pitch. With 12-TET that is the ordinary keyboard.
+// scale's root at its usual pitch. With 12-TET that is the ordinary keyboard. The
+// standard map can start the scale on another key, its root: see standardKeyMap().
 struct KeyMap {
     static constexpr int kUnmapped = -1;
 
@@ -30,7 +31,7 @@ struct KeyMap {
     int              lastKey      = 127;
     int              middleKey    = 60;    // plays degrees[0], or step 0 when that is empty
     int              refKey       = 60;    // sounds refFreq
-    double           refFreq      = 0.0;   // Hz; 0 only in the default map
+    double           refFreq      = 0.0;   // Hz; 0 only in the standard map
     int              octaveDegree = 0;     // steps from one repeat of the map to the next; 0: the scale's own
     std::vector<int> degrees;              // the step each key plays, or kUnmapped; empty: key by key
 
@@ -45,6 +46,14 @@ struct KeyMap {
     bool operator==(const KeyMap& o) const { return name == o.name && sameMapping(o); }
     bool operator!=(const KeyMap& o) const { return !(*this == o); }
 };
+
+// The standard map, with the scale starting on key `root` at that key's usual pitch.
+inline KeyMap standardKeyMap(int root)
+{
+    KeyMap m;
+    m.middleKey = m.refKey = std::clamp(root, 0, 127);
+    return m;
+}
 
 inline constexpr int kNoTone = INT_MIN;
 
@@ -76,18 +85,22 @@ inline bool keysRetuned(const Tuning& t, const KeyMap& m)
 }
 
 // Fractional MIDI note (69.0 = A4, 440 Hz) a key sounds, or -1 when it is silent:
-// left out of the map, or tuned outside the range MIDI can name. Allocation-free.
-inline double keyPitch(const Tuning& t, const KeyMap& m, int key)
+// left out of the map, or tuned outside the range MIDI can name. `shift` is the song's
+// concert pitch (concertShift()), in semitones. It moves every key but those an imported
+// map tunes, since that names the frequency they are tuned from. It never decides
+// whether a key is silent. Allocation-free.
+inline double keyPitch(const Tuning& t, const KeyMap& m, int key, double shift = 0.0)
 {
-    if (!keysRetuned(t, m)) return key;
-    if (key < m.firstKey || key > m.lastKey) return key;
+    if (!keysRetuned(t, m) || key < m.firstKey || key > m.lastKey)
+        return std::clamp(key + shift, 0.0, 127.0);
     const int tone = keyMapTone(t, m, key);
     const int ref  = keyMapTone(t, m, m.refKey);
     if (tone == kNoTone || ref == kNoTone) return -1.0;
     const double refPitch = m.isDefault() ? (double)m.refKey
                                           : 69.0 + 12.0 * std::log2(m.refFreq / 440.0);
     const double pitch = refPitch + (tuningToneCents(t, tone) - tuningToneCents(t, ref)) / 100.0;
-    return pitch < -1e-9 || pitch > 127.0 + 1e-9 ? -1.0 : std::clamp(pitch, 0.0, 127.0);
+    if (pitch < -1e-9 || pitch > 127.0 + 1e-9) return -1.0;
+    return std::clamp(pitch + (m.isDefault() ? shift : 0.0), 0.0, 127.0);
 }
 
 // Parse the text of a Scala .kbm file. On success fills `out`, named `name` (the

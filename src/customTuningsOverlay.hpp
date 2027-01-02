@@ -9,9 +9,10 @@
 #include <vector>
 
 class ModernButton;
+class ModernValueInput;
 class ObservableSong;
 
-// The song's imported scales and keyboard maps, opened from the Settings gear menu.
+// The song's concert pitch, and its imported scales and keyboard maps, opened from the Settings gear menu.
 // Imports Scala scales (.scl) and keyboard mappings (.kbm) into the song and removes
 // them. Harmony patterns offer the scales in their scale menu, pianoroll patterns
 // offer both in their settings. Each change is an ordinary song edit, so it is saved
@@ -25,6 +26,7 @@ public:
 
 private:
     ObservableSong*            song_;
+    ModernValueInput*          concertInput_   = nullptr;
     ModernButton*              importScaleBtn_ = nullptr;
     ModernButton*              importMapBtn_   = nullptr;
     // One per scale and per map, in the song's order.

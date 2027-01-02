@@ -8,11 +8,13 @@
 #include "keyMap.hpp"
 #include "tuning.hpp"
 
+class Fl_Box;
 class ModernChoice;
 class ObservablePattern;
 
 // A pianoroll pattern's settings, opened from the gear beside Snap: the tuning its
-// keys play in, and the keyboard map that says which key plays which step. Each
+// keys play in, the keyboard map that says which key plays which step, and the key the
+// tuning starts on. Each
 // pick is applied there and then, as an edit of its own.
 class PianorollSettingsPopup : public ContextMenuPopup {
 public:
@@ -25,6 +27,9 @@ private:
     void populate();
     void tuningPicked();
     void keyMapPicked();
+    void rootPicked();
+    // The key the Root choices show.
+    int  shownRoot() const;
 
     ObservablePattern* pattern_ = nullptr;
     int                patId_   = 0;
@@ -34,6 +39,11 @@ private:
 
     ModernChoice* tuningChoice_ = nullptr;
     ModernChoice* keyMapChoice_ = nullptr;
+    // The key the tuning starts on, as a note and its octave. For the standard map:
+    // an imported one says for itself.
+    Fl_Box*       rootLabel_       = nullptr;
+    ModernChoice* rootChoice_      = nullptr;
+    ModernChoice* rootOctaveChoice_ = nullptr;
 };
 
 #endif

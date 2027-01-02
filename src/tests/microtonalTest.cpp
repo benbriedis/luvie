@@ -601,6 +601,83 @@ void engineOutput(const AppState& base)
         p.notes.push_back({1000, 62, 0.0f, 1.0f, 0.8f});
     }));
     check(!pl.empty() && pl[0].d[1] == 62 && pl[0].pitch79 < 0, "an untuned one is as it always was");
+
+    AppState baroque = base;
+    baroque.timeline.concertPitch = 415.0;
+    const double shift = 12.0 * std::log2(415.0 / 440.0);
+    auto key62 = [](Pattern& p) {
+        p.type = PatternType::PIANOROLL;
+        p.notes.push_back({1000, 62, 0.0f, 1.0f, 0.8f});
+    };
+    std::vector<Ev> cp = ons(renderTuned(baroque, true, key62));
+    check(!cp.empty() && cp[0].pitch79 == ump::pitch79(62 + shift) && cp[0].d[1] == 61,
+          "concert pitch moves an untuned pianoroll");
+    cp = ons(renderTuned(baroque, false, key62));
+    check(!cp.empty() && cp[0].d[1] == 61 && cp[0].pitch79 < 0, "to the nearest key on MIDI 1.0");
+    cp = ons(renderTuned(baroque, true));
+    check(cp.size() >= 2 && cp[0].pitch79 == ump::pitch79(p5 + shift), "and a tuned harmony pattern");
+    for (auto& i : baroque.timeline.instruments) i.isDrum = true;
+    cp = ons(renderTuned(baroque, true, key62));
+    check(!cp.empty() && cp[0].d[1] == 62 && cp[0].pitch79 < 0, "but not a drumkit");
+}
+
+// The key a pianoroll pattern's tuning starts on, and the song's concert pitch.
+void rootsAndConcertPitch(const AppState& base)
+{
+    printf("roots and concert pitch\n");
+    const Tuning edo17 = tuningFromBuiltin(builtinTunings[0]);
+    const KeyMap d     = standardKeyMap(62);
+    check(standardKeyMap(60) == KeyMap{}, "the usual root is middle C");
+    check(std::fabs(keyPitch(edo17, d, 62) - 62.0) < 1e-9 &&
+          std::fabs(keyPitch(edo17, d, 63) - (62.0 + 12.0 / 17)) < 1e-9 && keyTone(edo17, d, 62) == 0,
+          "another root keeps its pitch and starts the scale");
+    check(!keysRetuned(Tuning{}, d) && keyPitch(Tuning{}, d, 65) == 65.0, "12-TET has no use for one");
+
+    KeyMap map;
+    std::string err;
+    parseKbm("0\n10\n100\n60\n69\n432\n0\n", "m", map, err);
+    check(std::fabs(keyPitch(edo17, d, 62, -1.0) - 61.0) < 1e-9 &&
+          keyPitch(Tuning{}, KeyMap{}, 60, 0.5) == 60.5, "concert pitch moves keys");
+    check(keyPitch(edo17, map, 69, -1.0) == keyPitch(edo17, map, 69) &&
+          keyPitch(edo17, map, 5, 0.5) == 5.5, "but not those an imported map tunes");
+    check(keyPitch(Tuning{}, KeyMap{}, 127, 0.5) == 127.0 && keyPitch(Tuning{}, KeyMap{}, 0, -1.0) == 0.0,
+          "and silences none");
+
+    AppState st = base, back;
+    st.timeline.concertPitch = 415.3;
+    Pattern* p = findPattern(st.timeline, 3);
+    p->type = PatternType::PIANOROLL; p->tuning = edo17; p->keyMap = d;
+    check(appStateFromJsonString(appStateToJsonString(st), back) &&
+          back.timeline.concertPitch == 415.3 && findPattern(back.timeline, 3)->keyMap == d,
+          "both are saved with the song");
+    check(base.timeline.concertPitch == 440.0, "a song from before has 440 Hz");
+
+    ObservableSong song(120.0f, 4, 4);
+    song.setConcertPitch(442.0);
+    check(song.get().concertPitch == 442.0, "it can be set");
+    song.undo();
+    check(song.get().concertPitch == 440.0, "and undone");
+}
+
+// An instrument's transposition: plain keys, whatever they are tuned to.
+void transposing(const AppState& base)
+{
+    printf("transposing an instrument's keys\n");
+    check(transposedKey(40, 0, 0) == 40 && transposedKey(40, 2, 0) == 64 &&
+          transposedKey(40, 1, 1) == 53 && transposedKey(40, -1, -2) == 26, "octaves and notes add up");
+    check(transposedKey(3, -1, 0) == -1 && transposedKey(127, 0, 1) == -1 &&
+          transposedKey(0, 0, 0) == 0 && transposedKey(115, 1, 0) == 127, "past either end there is no key");
+
+    AppState st = base, back;
+    JackInstrument a, b;
+    a.id = 1; a.name = "a"; a.transposeOctaves = 2;  a.transposeNotes = -3;
+    b.id = 2; b.name = "b"; b.transposeOctaves = 99; b.transposeNotes = -99;
+    st.jackInstruments = {a, b};
+    check(appStateFromJsonString(appStateToJsonString(st), back) && back.jackInstruments.size() == 2 &&
+          back.jackInstruments[0].transposeOctaves == 2 && back.jackInstruments[0].transposeNotes == -3,
+          "it is saved with the instrument");
+    check(back.jackInstruments[1].transposeOctaves == kMaxTransposeOctaves &&
+          back.jackInstruments[1].transposeNotes == -kMaxTransposeNotes, "and kept within what is offered");
 }
 
 // Which pattern's tuning each instrument is played in: a piano (1) and a bass (2) on
@@ -841,6 +918,8 @@ int main(int argc, char** argv)
         return 2;
     }
     roundTrip(base);
+    transposing(base);
+    rootsAndConcertPitch(base);
     customScales(base);
     tuningConversion(base);
     engineOutput(base);
