@@ -8,14 +8,18 @@
 #include "pianorollGrid.hpp"
 #include "noteContextPopup.hpp"
 #include "inlineInput.hpp"
+#include "keyMap.hpp"
 #include "liveNoteLights.hpp"
+#include "noteAuditioner.hpp"
 #include <FL/Fl_Widget.H>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <string>
 
 // Left-panel widget showing MIDI note names (C0, C#0, …) for each row, or the
-// instrument's own name for a note where it has one
+// instrument's own name for a note where it has one. In a tuned pattern a key is
+// named by the pitch it sounds ("C5+16\u00a2"), after the step of the tuning it plays.
 class PianorollLabels : public Fl_Widget {
     int numRows;
     int rowHeight;
@@ -23,6 +27,8 @@ class PianorollLabels : public Fl_Widget {
     int flashMidi = -1;   // MIDI pitch briefly lit after a click
     std::map<int, std::string> noteNames;
     bool fallbackNoteNames = true;   // unnamed rows: note names, else MIDI numbers
+    Tuning tuning;                   // with keyMap, what each key sounds
+    KeyMap keyMap;
 
     void        flash(int midi);
     static void clearFlashCb(void* self);
@@ -32,6 +38,9 @@ class PianorollLabels : public Fl_Widget {
 public:
     std::function<void()>    onRightClick;
     std::function<void(int)> onRowClicked;   // visual row clicked → MIDI pitch
+    // As onRowClicked, for a tuned pattern: the pitch the key sounds. Not called for
+    // a silent key.
+    std::function<void(double)> onTunedRowClicked;
     LiveNoteLights           liveNotes{this}; // notes arriving on the MIDI input
 
     PianorollLabels(int x, int y, int w, int numRows, int rowHeight);
@@ -39,6 +48,7 @@ public:
     void setRowOffset(int offset) { rowOffset = offset; redraw(); }
     void setNumRows(int n)        { numRows   = n;       redraw(); }
     void setNoteNames(const std::map<int, std::string>& m) { noteNames = m; redraw(); }
+    void setTuning(const Tuning& t, const KeyMap& m);
     void setFallbackNoteNames(bool b) { fallbackNoteNames = b; redraw(); }
 
     // Resolve an absolute y to the row it falls on: its MIDI pitch and the
@@ -85,7 +95,14 @@ private:
     void labelsSetNumRows(int n)     override { labels.setNumRows(n); }
     void labelsResize(int x, int y, int w, int h) override { labels.resize(x, y, w, h); }
     void labelsSetOnRightClick(std::function<void()> fn) override { labels.onRightClick = std::move(fn); }
-    void labelsSetOnRowClicked(std::function<void(int)> fn) override { labels.onRowClicked = std::move(fn); }
+    void labelsSetOnRowClicked(std::function<void(int)> fn) override {
+        labels.onRowClicked = std::move(fn);
+        labels.onTunedRowClicked = [this](double pitch) {
+            if (auditioner)
+                auditioner->play(currentInstrumentId(), (int)std::lround(pitch), 100, 0.5f,
+                                 (int32_t)std::lround(pitch * 512.0));
+        };
+    }
     std::function<void()> labelsRenameHandler() override;
     bool labelsHaveRowLabelsToggle() const override { return true; }
     LiveNoteLights& labelsLiveNotes() override { return labels.liveNotes; }

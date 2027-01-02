@@ -91,6 +91,9 @@ public:
     // A tuning other than 12-TET makes chordHash unused (see Pattern::tuning).
     void setPatternHarmony(int patId, int root, std::string chordHash, bool sharp,
                            Tuning tuning = {});
+    // A pianoroll pattern's tuning and keyboard map. Its notes stay on their keys.
+    void setPianorollTuning(int patId, Tuning tuning);
+    void setPianorollKeyMap(int patId, KeyMap map);
     void setPatternDivisions(int patId, int divisions);
     void setPatternSnapEnabled(int patId, bool enabled);
     void setPatternZoom(int patId, int zoomPct);

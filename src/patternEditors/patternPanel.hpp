@@ -26,6 +26,8 @@
 #include "panelStyle.hpp"
 #include "chords.hpp"
 #include "tuning.hpp"
+#include "tuningMenu.hpp"
+#include "settingsButton.hpp"   // kGearSvg
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -118,6 +120,42 @@ struct BarsSection : Fl_Flex {
     BarsSection(int x, int y, int h);
 };
 
+// The small gear that opens a pianoroll pattern's settings (PianorollSettingsPopup).
+// Lit, like a toggle that is on, while they are not the default.
+class GearButton : public Fl_Widget {
+    bool     hovered = false, lit = false;
+    Fl_Color bg, litBg;
+
+    void draw() override {
+        const Fl_Color c = lit ? litBg : bg;
+        fl_color(hovered ? fl_color_average(c, FL_WHITE, 0.8f) : c);
+        fl_rectf(x(), y(), w(), h());
+        fl_color(panelCtrlBorder);
+        fl_rect(x(), y(), w(), h());
+        svgGlyph::draw(kGearSvg, x() + w() / 2, y() + h() / 2, panelText,
+                       (std::min(w(), h()) - 8) & ~1);
+    }
+
+    int handle(int event) override {
+        switch (event) {
+        case FL_ENTER: hovered = true;  redraw(); return 1;
+        case FL_LEAVE: hovered = false; redraw(); return 1;
+        case FL_HIDE:  hovered = false; break;
+        case FL_PUSH:  return 1;
+        case FL_RELEASE:
+            if (Fl::event_inside(this)) do_callback();
+            return 1;
+        default: break;
+        }
+        return Fl_Widget::handle(event);
+    }
+
+public:
+    GearButton(int x, int y, int w, int h) : Fl_Widget(x, y, w, h), bg(panelBg), litBg(panelBg) {}
+    void setColours(Fl_Color normal, Fl_Color on) { bg = normal; litBg = on; }
+    void setLit(bool on) { if (on != lit) { lit = on; redraw(); } }
+};
+
 // Beat subdivisions: the beat (one time-signature denominator unit) is split
 // into 1, 2 or 3 parts. The Snap toggle decides whether edits quantise to them.
 struct DivisionsSection : Fl_Flex {
@@ -125,11 +163,15 @@ struct DivisionsSection : Fl_Flex {
     static constexpr int kLabelW  = 24;
     static constexpr int kChoiceW = 62;
     static constexpr int kBtnW    = 44;
+    static constexpr int kGearW   = 26;
     static constexpr int kWidth   = kLabelW + kGap + kChoiceW + kGap + kBtnW;
     Fl_Box       divLabel;
     ModernChoice divChoice;
     ModernButton snapBtn;
+    GearButton   gearBtn;    // pianoroll only; hidden for the others
     DivisionsSection(int x, int y, int h);
+    // kWidth, plus the gear when it is shown.
+    int width() const { return kWidth + (gearBtn.visible() ? kGap + kGearW : 0); }
 };
 
 struct HarmonyControls : Fl_Flex {
@@ -160,6 +202,8 @@ struct TimeControls : Fl_Flex {
     BarsSection      barsSec;
     DivisionsSection divSec;
     TimeControls(int x, int y, int h);
+    int  width() const { return kWidth - DivisionsSection::kWidth + divSec.width(); }
+    void showGear(bool show);   // the panel needs laying out again after
     void draw() override;
     void resize(int x, int y, int w, int h) override;
 };
@@ -254,6 +298,7 @@ class PatternPanel : public ControlBar, public ITimelineObserver {
     void initHarmonyControls();
     void initZoomChoice();
     void initTimeControls();
+    void initGearBtn();
     void initOutChoice();
     void initRapidBtn();
     void initRecordBtn();
@@ -281,6 +326,7 @@ class PatternPanel : public ControlBar, public ITimelineObserver {
     void refreshOctaveChoice(const Tuning& t);   // shown only where it moves pitches
     void refreshRootTooltip();
     void refreshDivisions();
+    void refreshGear();
     void refreshZoom();
     void commitHarmony();
     int  selectedPatternId() const;
@@ -307,6 +353,9 @@ public:
     // The time signature of pattern patId was clicked; (wx, wy) is the button's
     // top-left in window coordinates. The owner opens PatternTimeSigPopup.
     std::function<void(int patId, int wx, int wy)> onTimeSigClicked;
+    // The gear beside Snap was clicked for pianoroll pattern patId; coordinates as
+    // above. The owner opens PianorollSettingsPopup.
+    std::function<void(int patId, int wx, int wy)> onPianorollSettings;
 
     // The instrument whose notes set the base note, or -1 for none.
     void setRootTrigger(int instrId);
@@ -318,19 +367,14 @@ public:
     void commitEdit();
 
     int  rootPitch() const { return harmonyControls.keySec.rootChoice.value(); }
-    // The scale menu's items carry a chordDefs index, or for a tuning one of these.
-    static constexpr intptr_t kTuningItemBase = 100000;   // + builtinTunings index
-    static constexpr intptr_t kCustomTuningItem = 200000; // customTuning_
-    static constexpr intptr_t kNewEdoItem       = 200001; // asks for N
-    static constexpr intptr_t kNoCustomScalesItem = 200002; // greyed hint, never picked
-    static constexpr intptr_t kCustomScaleBase  = 300000; // + Timeline::customScales index
-
+    // The scale menu's items carry a chordDefs index, or for a tuning one of
+    // tuningMenu's.
     std::string chordHash() const {
         const Fl_Menu_Item* m = harmonyControls.chordSec.chordChoice.mvalue();
         intptr_t idx = m ? (intptr_t)m->user_data() : 0;
         // A tuned pattern keeps Chromatic as its scale, so going back to 12-TET
         // finds its notes on the same steps.
-        if (idx >= kTuningItemBase) return chordDefForHash("chrom1").hash;
+        if (idx >= tuningMenu::kBuiltinBase) return chordDefForHash("chrom1").hash;
         return chordDefs[idx].hash;
     }
     // The tuning the scale menu has picked, in the octave the octave choice has;
@@ -338,16 +382,8 @@ public:
     Tuning tuning() const {
         const Fl_Menu_Item* m = harmonyControls.chordSec.chordChoice.mvalue();
         intptr_t idx = m ? (intptr_t)m->user_data() : 0;
-        Tuning t;
-        if (idx >= kTuningItemBase && idx < kTuningItemBase + numBuiltinTunings)
-            t = tuningFromBuiltin(builtinTunings[idx - kTuningItemBase]);
-        else if (idx == kCustomTuningItem)
-            t = customTuning_;
-        else if (idx >= kCustomScaleBase && pattern) {
-            const auto& scales = pattern->get().customScales;
-            if (idx - kCustomScaleBase < (intptr_t)scales.size())
-                t = scales[idx - kCustomScaleBase];
-        }
+        Tuning t = tuningMenu::tuningFor(
+            idx, pattern ? pattern->get().customScales : std::vector<Tuning>{}, customTuning_);
         t.baseOctave = tuningRepeatsAtOctave(t) ? 4 : baseOctave();
         return t;
     }

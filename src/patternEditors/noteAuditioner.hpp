@@ -44,7 +44,10 @@ public:
     // Held notes, for MIDI input: the length is the player's, not a timeout's, so
     // these come in pairs rather than as one timed play(). A noteOn without its
     // noteOff is released by the destructor, as a timed one would be.
-    void noteOn (int instrumentId, int midi, int velocity);
+    // `midi` is the key played, which the noteOff names again. `pitch`, if given, is
+    // where a retuned keyboard puts it, as a fractional MIDI note: it goes out on the
+    // nearest key, with its exact pitch on a MIDI 2.0 port.
+    void noteOn (int instrumentId, int midi, int velocity, double pitch = -1.0);
     void noteOff(int instrumentId, int midi);
 
     // A parameter value, sent straight through — how a bound MIDI-learn control is
@@ -56,12 +59,16 @@ public:
     // with only its channel rewritten to the route's. This is what controls Luvie
     // has no binding for take: unlike param(), the CC number is not remapped
     // through the instrument's parameters, so the synth sees what the controller actually sent and
-    // its own MIDI learn can bind it. len is 1..3.
+    // its own MIDI learn can bind it. len is 1..3. The one exception is poly
+    // aftertouch for a retuned note, which follows it to the key it was sent on.
     void passThrough(int instrumentId, const uint8_t* msg, int len);
 
 private:
     struct Pending { NoteAuditioner* self; std::string portName; int channel; int pitch;
-                     int instrumentId = -1; };
+                     int instrumentId = -1;
+                     int key = -1; };   // held notes: the key played; pitch is the one sent
+    // Another held note sent on the same key of the same channel, or null.
+    const Pending* heldOn(const std::string& portName, int ch, int pitch) const;
     static void offCb(void* data);
     void        sendOff(const Pending* p);
     void        sendNote(const std::string& portName, int ch, int midi, int velocity, bool on,

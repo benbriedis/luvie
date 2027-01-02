@@ -91,7 +91,7 @@ protected:
         if (!lbl) return;
         fl_font(labelfont(), labelsize());
         fl_color(labelcolor());
-        fl_draw(lbl, X, Y, W, H, FL_ALIGN_LEFT | FL_ALIGN_CENTER);
+        fl_draw(lbl, X, Y, W, H, FL_ALIGN_LEFT | FL_ALIGN_CENTER | FL_ALIGN_CLIP);
     }
 
 public:

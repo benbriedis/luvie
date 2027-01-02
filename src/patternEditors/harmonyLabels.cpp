@@ -100,7 +100,11 @@ std::string tuningNoteMatch(double pitch, bool useSharp)
 // column of its own: see draw().)
 std::string HarmonyLabels::toneName(int n) const {
     if (tuning.isTwelveTet()) return noteName(n, rootPitch, chordIndex, useSharp);
-    const double pitch = tonePitch(n);
+    return tunedPitchName(tonePitch(n), useSharp);
+}
+
+std::string tunedPitchName(double pitch, bool useSharp)
+{
     std::string name = tuningNoteMatch(pitch, useSharp);
     if (name.empty()) {
         const int nearest = (int)std::lround(pitch);

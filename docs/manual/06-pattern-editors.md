@@ -181,6 +181,34 @@ The next control declares how many parts to divide each beat into. This determin
 adding and resizing notes. It is possible to go free-form by deselecting the 'Snap' control.
   
 
+## Tunings and keyboard maps
+
+The gear beside **Snap** opens a pianoroll pattern's settings. It is lit while the
+pattern uses anything but the standard tuning and keyboard.
+
+- **Tuning** offers the same microtonal, just intonation and custom tunings as the
+  [harmony editor](07-harmony-editor.md)'s scale menu.
+- **Keyboard map** offers the maps the project has imported. 'Standard' starts the
+  tuning on middle C (C4) and puts each next step on the next key, black or white.
+
+Import scales (.scl) and maps (.kbm) under 'Custom tunings' in the
+[Settings Menu](02-basics.md#custom-tunings).
+
+The rows are still the keys of the keyboard, and the notes stay on them whatever you
+choose: the tuning changes what the keys sound. Each row is named by its pitch, as the
+nearest note and how many cents away it is, with the step of the tuning on its left. A
+dark line marks where the tuning starts again. Keys that are left out of the map, or
+tuned beyond the range of MIDI, make no sound and have grey rows.
+
+A keyboard you play is heard in the tuning too, on instruments with **Pass through**
+on: the tuning of the pattern recording that instrument, or else of the one selected.
+What is recorded is the key you pressed, so you can change the tuning afterwards.
+
+To be heard exactly, the instrument needs a
+[MIDI 2.0 port](03-io.md#midi-20-ports). Any other port, and the plugin, plays the
+nearest ordinary note. Leave the synth itself in its standard tuning, or the notes are
+tuned twice.
+
 ## Recording from a MIDI keyboard
 
 The **Record** toggle at the right-hand end of the control row arms recording. It

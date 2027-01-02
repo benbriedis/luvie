@@ -177,11 +177,11 @@ void Playhead::tick()
 
 // Name for a note in verbose output. pitchName() spells a chord-tone index against
 // the editor's root/chord, which is meaningless for a pianoroll row — that already
-// is a MIDI pitch, so print the number.
+// is a MIDI key, so print the number.
 std::string Playhead::noteLabel(const Pattern& pat, const Note& note, int chordIndex) const
 {
 	if (pat.type == PatternType::PIANOROLL)
-		return std::to_string(patternNoteMidi(pat, note, chordIndex));
+		return std::to_string(note.row);
 	int tone = noteToneIndex(note.row, note.bonus, note.bonusDegree, chordIndex);
 	return pitchName ? pitchName(tone) : std::to_string(tone);
 }

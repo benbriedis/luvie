@@ -13,6 +13,7 @@ class PianorollGrid : public Grid, public ITimelineObserver {
     int                 rowOffset = 0;
 
     void rebuildNotes();
+    const Pattern* tunedPattern() const;   // the pattern, if its keys are retuned
 
 protected:
     Fl_Color columnColor(int col) const override;

@@ -42,7 +42,8 @@
 #include "transportOverlay.hpp"
 #include "keyBindingsOverlay.hpp"
 #include "themesOverlay.hpp"
-#include "customScalesOverlay.hpp"
+#include "customTuningsOverlay.hpp"
+#include "patternEditors/pianorollSettingsPopup.hpp"
 #include "startupOverlay.hpp"
 #include "paramDotPopup.hpp"
 #include "paramDefPopup.hpp"
@@ -197,6 +198,23 @@ std::vector<int> LuvieApp::passThroughInstruments(int slot, const uint8_t* data,
         if (outputsOverlay->instrumentPassesThrough(id) && instrumentHears(id, slot, data, len))
             ids.push_back(id);
     return ids;
+}
+
+const Pattern* LuvieApp::livePianoroll(int instrId)
+{
+    if (!song_) return nullptr;
+    auto plays = [instrId](const Pattern* p) {
+        return p && p->type == PatternType::PIANOROLL && p->instrumentId == instrId;
+    };
+    const Pattern* shown = song_->patternById(song_->get().patternIdForSelectedLane());
+    if (!plays(shown)) shown = nullptr;
+    if (shown && recorders.recordArmed(shown->id)) return shown;
+    const Pattern* armed = nullptr;
+    recorders.forEachRecording([&](PatternRecorder& r) {
+        const Pattern* p = song_->patternById(r.patternId());
+        if (!armed && plays(p)) armed = p;
+    });
+    return armed ? armed : shown;
 }
 
 void LuvieApp::setHarmonyRootTrigger(int instrId, bool edited)
@@ -393,6 +411,7 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     auto* transportCtxPop = new TransportContextPopup;
     auto* rootTrigPop = new RootTriggerPopup;
     auto* timeSigPop  = new PatternTimeSigPopup;
+    auto* pianoSettingsPop = new PianorollSettingsPopup;
     auto* loopRulerPop = new LoopRulerContextPopup;
     auto* plcPop    = new ParamLaneContextPopup;
     auto* pdPop      = new ParamDotPopup{};
@@ -433,8 +452,8 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     settingsPop->onOutputs   = [this] { outputsCb  (nullptr, this); };
     settingsPop->onKeyBindings = [this] { keyBindingsCb(nullptr, this); };
     settingsPop->onThemes      = [this] { themesCb     (nullptr, this); };
-    settingsPop->onCustomScales = [this] {
-        if (customScalesOverlay) customScalesOverlay->show();
+    settingsPop->onCustomTunings = [this] {
+        if (customTuningsOverlay) customTuningsOverlay->show();
     };
 
     // ---- Song Editor tab ----
@@ -879,6 +898,9 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     rootTrigPop->onSelect = [this](int instrId) { setHarmonyRootTrigger(instrId, true); };
     // The pattern's time signature and bars, edited together in a popup that
     // opens above the button: the panel sits at the bottom of the window.
+    patternPanel->onPianorollSettings = [this, pianoSettingsPop](int patId, int wx, int wy) {
+        pianoSettingsPop->open(wx, wy - 2, pattern_, patId);
+    };
     patternPanel->onTimeSigClicked = [this, timeSigPop](int patId, int wx, int wy) {
         if (!pattern_) return;
         for (const auto& p : pattern_->get().patterns) {
@@ -1076,7 +1098,13 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         // it is the input of, whatever is on screen and whether or not it is armed.
         std::vector<int> heard = passThroughInstruments(slot, data, len);
         if (heard.empty()) return;
-        for (int i : heard) auditioner.noteOn(i, pitch, vel);
+        // ...in the tuning of the pianoroll pattern it is being played into.
+        for (int i : heard) {
+            const Pattern* pat = livePianoroll(i);
+            if (!pat || !patternIsTuned(*pat)) { auditioner.noteOn(i, pitch, vel); continue; }
+            const double tuned = keyPitch(pat->tuning, pat->keyMap, pitch);
+            if (tuned >= 0.0) auditioner.noteOn(i, pitch, vel, tuned);   // else a silent key
+        }
         heldNotes_[key] = std::move(heard);
     });
 
@@ -1200,6 +1228,7 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
     window->add(transportCtxPop); window->registerPopup(transportCtxPop);
     window->add(rootTrigPop); window->registerPopup(rootTrigPop);
     window->add(timeSigPop);  window->registerPopup(timeSigPop);
+    window->add(pianoSettingsPop); window->registerPopup(pianoSettingsPop);
     window->add(loopRulerPop); window->registerPopup(loopRulerPop);
     window->add(plcPop); window->registerPopup(plcPop);
     window->add(plcPop->paramSubmenu); window->registerPopup(plcPop->paramSubmenu);
@@ -1285,14 +1314,14 @@ void LuvieApp::build(AppWindow* window, ObservableSong* song, ObservablePattern*
         window->registerPopup(themesOverlay);
     }
 
-    // Custom scales overlay — same footprint again.
+    // Custom tunings overlay — same footprint again.
     {
         const int oy = 20;
         const int om = 20;
-        customScalesOverlay = new CustomScalesOverlay(om, oy, winW - 2*om,
+        customTuningsOverlay = new CustomTuningsOverlay(om, oy, winW - 2*om,
                                                       window->h() - oy - om, song);
-        window->add(customScalesOverlay);
-        window->registerPopup(customScalesOverlay);
+        window->add(customTuningsOverlay);
+        window->registerPopup(customTuningsOverlay);
     }
 
     // New-project startup dialog — centred over the main window. main() shows it

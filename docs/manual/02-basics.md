@@ -83,16 +83,21 @@ Choose 'Themes' from the Settings Menu to change the colour of the UI. 'Light' i
 default, while 'Dark' is loosely modelled on Ardour's default theme. The new theme takes
 effect immediately. The choice isn't remembered, so Luvie always starts in 'Light'.
 
-## Custom scales
+## Custom tunings
 
-Choose 'Custom scales' from the Settings Menu to import scales from Scala (.scl)
-files, a format with thousands of tunings freely available. The overlay lists the
-scales the project has, each with its number of steps and the interval it repeats at,
-and removes them. Harmony patterns offer them in their scale menu, under 'Custom'.
+Choose 'Custom tunings' from the Settings Menu to import tunings from files in the
+formats of Scala, the tuning program:
 
-The scales are saved with the project. A pattern keeps its own copy of the scale it
-uses, so removing a scale from the list leaves its patterns as they are; the pattern's
-scale menu still shows it under 'Custom'.
+- **Scales** (.scl) give the steps of a tuning. Thousands are freely available. The
+  list shows each one's number of steps and the interval it repeats at. Harmony patterns
+  offer them in their scale menu, under 'Custom', and pianoroll patterns in their
+  [tuning settings](06-pattern-editors.md#tunings-and-keyboard-maps).
+- **Keyboard maps** (.kbm) say which key of a keyboard plays which step, and the pitch
+  it is all tuned from. They are for pianoroll patterns.
+
+Both are saved with the project. A pattern keeps its own copy of what it uses, so
+removing one from a list leaves its patterns as they are; the pattern's menu still
+shows it.
 
 ## Export and import
 

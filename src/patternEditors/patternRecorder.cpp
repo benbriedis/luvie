@@ -99,6 +99,11 @@ void PatternRecorder::noteOn(int pitch, int velocity)
     if (pitch < 0 || pitch > 127) return;
     if (velocity <= 0) { noteOff(pitch); return; }   // running-status note-off
 
+    // A key the pattern's keyboard map leaves silent has nothing to record. Any other
+    // is recorded as the key it is: the pattern's tuning says what that sounds.
+    if (const Pattern* p = pat(); p && p->type == PatternType::PIANOROLL &&
+        keyPitch(p->tuning, p->keyMap, pitch) < 0.0) return;
+
     float beat = 0.0f;
     if (!beginRecordedEvent(beat)) return;
 

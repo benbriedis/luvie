@@ -5,6 +5,7 @@
 #define PATTERN_DATA_HPP
 
 #include "chords.hpp"        // noteToneIndex, rowToMidi
+#include "keyMap.hpp"
 #include "timeSettings.hpp"  // BeatUnit
 #include "tuning.hpp"
 #include <cmath>
@@ -97,9 +98,12 @@ struct Pattern {
 	bool snapEnabled = true; // snap new notes and resized edges to the divisions
 	int  zoomPct   = 200;    // horizontal zoom, % of the x1 column width (kZoomPercents in patternPanel.cpp)
 	RowLabels rowLabels = RowLabels::Auto;  // unnamed rows' labels
-	// Harmony only. Anything but 12-TET makes the rows every step of the tuning,
-	// and chordHash is then not used (see tuning.hpp).
+	// Harmony and pianoroll. In a harmony pattern anything but 12-TET makes the rows
+	// every step of the tuning, and chordHash is then not used (see tuning.hpp). A
+	// pianoroll pattern's rows stay the keys of the keyboard: the tuning and the key
+	// map decide what each key sounds (see keyMap.hpp).
 	Tuning tuning;
+	KeyMap keyMap;           // pianoroll only
 };
 
 // Whether unnamed rows show note names rather than MIDI numbers.
@@ -147,19 +151,27 @@ inline double tunedNotePitch(const Pattern& pat, const Note& note)
 	return std::clamp(tuningTonePitch(pat.tuning, pat.rootPitch, tone), 0.0, 127.0);
 }
 
-// MIDI pitch a stored note sounds at. A pianoroll pattern keeps the MIDI note
+// Whether a pattern's notes sound anywhere but on the 12-TET keys.
+inline bool patternIsTuned(const Pattern& pat)
+{
+	if (pat.type == PatternType::PIANOROLL) return keysRetuned(pat.tuning, pat.keyMap);
+	return pat.type == PatternType::HARMONY && !pat.tuning.isTwelveTet();
+}
+
+// MIDI pitch a stored note sounds at. A pianoroll pattern keeps the MIDI key
 // number itself in `row`; a harmony pattern keeps a chord-tone index that only
 // becomes a pitch once resolved against the pattern's root and chord. Every
 // playback path (Sequencer's RT snapshot, the soft Playhead output) must go
 // through here, else pianoroll rows get read as chord tones and land far above
 // the top of the MIDI range. chordIndex is pre-resolved from pat.chordHash by
 // the caller (chordIndexForHash) as it is loop-invariant. For a tuned pattern
-// this is the nearest key to patternNotePitch(). Allocation-free, so it is safe
+// this is the nearest key to patternNotePitch(), which also says if the note is
+// silent. Allocation-free, so it is safe
 // to call from the RT thread.
 inline int patternNoteMidi(const Pattern& pat, const Note& note, int chordIndex)
 {
 	if (pat.type == PatternType::PIANOROLL)
-		return std::clamp(note.row, 0, 127);
+		return std::clamp((int)std::lround(keyPitch(pat.tuning, pat.keyMap, note.row)), 0, 127);
 	if (!pat.tuning.isTwelveTet())
 		return std::clamp((int)std::lround(tunedNotePitch(pat, note)), 0, 127);
 	int tone = noteToneIndex(note.row, note.bonus, note.bonusDegree, chordIndex);
@@ -167,12 +179,15 @@ inline int patternNoteMidi(const Pattern& pat, const Note& note, int chordIndex)
 }
 
 // Fractional MIDI pitch a stored note sounds at (69.0 = A4), clamped to the MIDI
-// range. Every note of a 12-TET or pianoroll pattern is a whole number; a tuned
-// harmony pattern's lie between. chordIndex as for patternNoteMidi().
+// range. Every note of an untuned pattern is a whole number; a tuned one's lie
+// between. -1 for a pianoroll note that makes no sound: its key is left out of the
+// key map, or tuned out of range. chordIndex as for patternNoteMidi().
 // Allocation-free.
 inline double patternNotePitch(const Pattern& pat, const Note& note, int chordIndex)
 {
-	if (pat.type == PatternType::PIANOROLL || pat.tuning.isTwelveTet())
+	if (pat.type == PatternType::PIANOROLL)
+		return keyPitch(pat.tuning, pat.keyMap, note.row);
+	if (pat.tuning.isTwelveTet())
 		return patternNoteMidi(pat, note, chordIndex);
 	return tunedNotePitch(pat, note);
 }

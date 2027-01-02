@@ -1053,6 +1053,19 @@ void ObservableSong::renameInstrument(int instrId, std::string name)
         if (i.id == instrId) { i.name = std::move(name); notify(); return; }
 }
 
+// Give `name` a number after it if something in `list` already has it.
+template <typename T>
+static void numberClashingName(const std::vector<T>& list, std::string& name)
+{
+    const std::string base = name;
+    for (int n = 2;; ++n) {
+        bool taken = false;
+        for (const auto& s : list) taken = taken || s.name == name;
+        if (!taken) return;
+        name = base + " (" + std::to_string(n) + ")";
+    }
+}
+
 int ObservableSong::addCustomScale(Tuning t)
 {
     auto& scales = data.customScales;
@@ -1061,13 +1074,7 @@ int ObservableSong::addCustomScale(Tuning t)
             scales[i].stepCents == t.stepCents && scales[i].groupSteps == t.groupSteps)
             return -1;
     t.baseOctave = 4;
-    const std::string base = t.name;
-    for (int n = 2;; ++n) {
-        bool taken = false;
-        for (const auto& s : scales) taken = taken || s.name == t.name;
-        if (!taken) break;
-        t.name = base + " (" + std::to_string(n) + ")";
-    }
+    numberClashingName(scales, t.name);
     scales.push_back(std::move(t));
     notify();
     return (int)scales.size() - 1;
@@ -1077,6 +1084,24 @@ void ObservableSong::removeCustomScale(int index)
 {
     if (index < 0 || index >= (int)data.customScales.size()) return;
     data.customScales.erase(data.customScales.begin() + index);
+    notify();
+}
+
+int ObservableSong::addCustomKeyMap(KeyMap m)
+{
+    auto& maps = data.customKeyMaps;
+    for (const auto& have : maps)
+        if (have.sameMapping(m)) return -1;
+    numberClashingName(maps, m.name);
+    maps.push_back(std::move(m));
+    notify();
+    return (int)maps.size() - 1;
+}
+
+void ObservableSong::removeCustomKeyMap(int index)
+{
+    if (index < 0 || index >= (int)data.customKeyMaps.size()) return;
+    data.customKeyMaps.erase(data.customKeyMaps.begin() + index);
     notify();
 }
 

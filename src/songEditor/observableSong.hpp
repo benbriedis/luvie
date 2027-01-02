@@ -232,6 +232,9 @@ public:
     // different scale gets a number after it, so each has its own menu entry.
     int  addCustomScale(Tuning t);
     void removeCustomScale(int index);
+    // Likewise its imported keyboard maps (Timeline::customKeyMaps).
+    int  addCustomKeyMap(KeyMap m);
+    void removeCustomKeyMap(int index);
 
     // Track management
     int  addTrack(int instrumentId = 0, int patternId = 0, int atIndex = -1);

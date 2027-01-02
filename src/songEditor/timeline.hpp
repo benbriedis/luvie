@@ -103,10 +103,12 @@ struct Timeline {
 	std::vector<ParamLane>     paramLanes;
 	std::vector<RowRef>        rowOrder;  // interleaved display order (song editor)
 	std::vector<int>           loopOrder; // track IDs in loop editor display order
-	// Scales imported from .scl files (Settings > Custom scales), offered in every
-	// harmony pattern's scale menu under Custom. A pattern keeps its own copy of
-	// the tuning it uses, so removing one here leaves its patterns as they are.
+	// Scales imported from .scl files (Settings > Custom tunings), offered in every
+	// harmony pattern's scale menu and pianoroll's tuning menu, under Custom. A
+	// pattern keeps its own copy of the tuning it uses, so removing one here leaves
+	// its patterns as they are. Keyboard maps (.kbm) work the same way.
 	std::vector<Tuning>        customScales;
+	std::vector<KeyMap>        customKeyMaps;
 	int                        selectedTrackIndex = -1;
 	int                        selectedLaneId     = -1;
 

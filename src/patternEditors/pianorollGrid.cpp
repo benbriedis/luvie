@@ -73,6 +73,9 @@ void PianorollGrid::toggleNote()
 
     int midiNote = rowOffset + numRows - 1 - visual_row;
     if (midiNote < 0 || midiNote >= totalRows) return;
+    // A silent key takes no new notes.
+    if (const Pattern* p = tunedPattern(); p && keyPitch(p->tuning, p->keyMap, midiNote) < 0.0)
+        return;
 
     float col    = newNoteStart(fcol);
     float length = newNoteLength();
@@ -264,19 +267,37 @@ void PianorollGrid::setRowOffset(int offset)
     redraw();
 }
 
-// Octave boundaries every 12 semitones (bottom of group = multiple of 12 from rowOffset)
+const Pattern* PianorollGrid::tunedPattern() const
+{
+    const Pattern* p = pattern ? pattern->song()->patternById(patternId) : nullptr;
+    return p && patternIsTuned(*p) ? p : nullptr;
+}
+
+// Octave boundaries every 12 semitones (bottom of group = multiple of 12 from
+// rowOffset); in a tuned pattern, wherever the tuning starts to repeat.
 Fl_Color PianorollGrid::rowLineColor(int i) const
 {
     if (i <= 0 || i >= numRows) return theme().gridRowLine;
-    if ((rowOffset + numRows - i) % 12 == 0)
+    const int key = rowOffset + numRows - i;   // the one just above the line
+    if (const Pattern* p = tunedPattern()) {
+        const int tone = keyTone(p->tuning, p->keyMap, key);
+        return tone != kNoTone && tone % tuningGroupSteps(p->tuning) == 0
+             ? theme().gridGroupLine : theme().gridRowLine;
+    }
+    if (key % 12 == 0)
         return theme().gridGroupLine;
     return theme().gridRowLine;
 }
 
-// Subtle grey tint for black-key rows
+// Subtle grey tint for black-key rows, and the unused-row grey for keys a tuned
+// pattern leaves silent
 Fl_Color PianorollGrid::rowBgColor(int row) const
 {
     int midiNote = rowOffset + numRows - 1 - row;
+    if (const Pattern* p = tunedPattern();
+        p && midiNote >= 0 && midiNote < totalRows &&
+        keyPitch(p->tuning, p->keyMap, midiNote) < 0.0)
+        return theme().unusedRow;
     int semitone = ((midiNote % 12) + 12) % 12;
     static constexpr bool isBlack[12] = {false,true,false,true,false,false,true,false,true,false,true,false};
     return isBlack[semitone] ? theme().pianoBlackRow : bgColor();

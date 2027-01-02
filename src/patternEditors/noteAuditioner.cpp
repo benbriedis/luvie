@@ -8,6 +8,7 @@
 #include "portRegistry.hpp"
 #include <FL/Fl.H>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 void NoteAuditioner::sendNote(const std::string& portName, int ch, int midi, int velocity, bool on,
@@ -68,7 +69,15 @@ void NoteAuditioner::play(int instrumentId, int midi, int velocity, float second
     Fl::add_timeout(seconds, offCb, p);
 }
 
-void NoteAuditioner::noteOn(int instrumentId, int midi, int velocity)
+const NoteAuditioner::Pending* NoteAuditioner::heldOn(const std::string& portName, int ch,
+                                                      int pitch) const
+{
+    for (const Pending* p : heldNotes)
+        if (p->pitch == pitch && p->channel == ch && p->portName == portName) return p;
+    return nullptr;
+}
+
+void NoteAuditioner::noteOn(int instrumentId, int midi, int velocity, double pitch)
 {
     if (!instrRoute || midi < 0 || midi > 127) return;
     // A second note-on for a pitch already sounding (a stuck key, or two sources
@@ -78,9 +87,28 @@ void NoteAuditioner::noteOn(int instrumentId, int midi, int velocity)
     MidiInstrRoute r = instrRoute(instrumentId);
     velocity = std::clamp(velocity, 1, 127);
 
-    if (!midiSink && (!portReg || !portReg->find(r.portName))) return;
-    sendNote(r.portName, r.channel0, midi, velocity, true);
-    heldNotes.push_back(new Pending{this, r.portName, r.channel0, midi, instrumentId});
+    Port* port = midiSink || !portReg ? nullptr : portReg->find(r.portName);
+    if (!midiSink && !port) return;
+
+    int     sent    = midi;
+    int32_t pitch79 = -1;
+    if (pitch >= 0.0) {
+        sent = std::clamp((int)std::lround(pitch), 0, 127);
+        if (port && port->midi2()) {
+            pitch79 = (int32_t)std::clamp(std::lround(pitch * 512.0), 0L, 65535L);
+            // Two notes can be nearest the same key. The exact pitch is what counts
+            // here, so the second takes the closest key that is free.
+            const int nearest = sent;
+            for (int d = 1; d < 128 && heldOn(r.portName, r.channel0, sent); ++d) {
+                if (nearest + d <= 127) sent = nearest + d;
+                if (nearest - d >= 0 && heldOn(r.portName, r.channel0, sent)) sent = nearest - d;
+            }
+        }
+    }
+    // A MIDI 1.0 port has nowhere else to put it, so the key is struck again.
+    if (heldOn(r.portName, r.channel0, sent)) sendNote(r.portName, r.channel0, sent, 0, false);
+    sendNote(r.portName, r.channel0, sent, velocity, true, pitch79);
+    heldNotes.push_back(new Pending{this, r.portName, r.channel0, sent, instrumentId, midi});
 }
 
 void NoteAuditioner::noteOff(int instrumentId, int midi)
@@ -90,9 +118,10 @@ void NoteAuditioner::noteOff(int instrumentId, int midi)
     // note-off on is the one captured at note-on.
     for (int i = (int)heldNotes.size() - 1; i >= 0; i--) {
         Pending* p = heldNotes[i];
-        if (p->pitch != midi || p->instrumentId != instrumentId) continue;
-        sendOff(p);
+        if (p->key != midi || p->instrumentId != instrumentId) continue;
         heldNotes.erase(heldNotes.begin() + i);
+        // Another key may still be holding the note this one was sent as.
+        if (!heldOn(p->portName, p->channel, p->pitch)) sendOff(p);
         delete p;
         return;
     }
@@ -130,6 +159,9 @@ void NoteAuditioner::passThrough(int instrumentId, const uint8_t* msg, int len)
     // controller's channel is whatever it happens to be set to, and the instrument's
     // is where this has to land, exactly as param() and sendNote() do.
     m[0] = static_cast<uint8_t>((msg[0] & 0xF0) | (r.channel0 & 0x0F));
+    if ((msg[0] & 0xF0) == 0xA0 && len >= 2)
+        for (const Pending* p : heldNotes)
+            if (p->key == m[1] && p->instrumentId == instrumentId) { m[1] = (uint8_t)p->pitch; break; }
 
     if (luvieDebug())
         fprintf(stderr, "[luvie] passthru: %02X %02X %02X -> instrument %d, "

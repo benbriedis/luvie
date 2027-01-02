@@ -7,6 +7,8 @@
 //   - Tuning maths: 12-TET matches rowToMidi, and the equal-step and .scl tunings
 //     give the pitches they should.
 //   - The .scl parser reads cents, ratios and integers, and rejects bad files.
+//   - The .kbm parser, and the pitches a pianoroll's keys get from a tuning and a map,
+//     played back and played live.
 //   - The UMP encoder's packets match ones worked out by hand from the spec.
 //   - A pattern's tuning, and a port's MIDI 2.0 flag, survive a save and load.
 //   - The song's custom scales: importing, refusing a duplicate, renaming a clash,
@@ -20,6 +22,7 @@
 #include "cycleDriver.hpp"
 #include "harmonyLabels.hpp"
 #include "modern/accidentalText.hpp"
+#include "noteAuditioner.hpp"
 #include "loopManager.hpp"
 #include "observablePattern.hpp"
 #include "observableSong.hpp"
@@ -138,6 +141,59 @@ void sclParsing()
     check(!parseScl("desc\n1\n-100.0\n", "f", t, err), "a period below the root is refused");
     check(parseScl("\n1\n2/1\n", "fallback", t, err) && t.name == "fallback",
           "a blank description falls back to the file name");
+}
+
+void keyMaps()
+{
+    printf("keyboard maps\n");
+    const Tuning tet;
+    const KeyMap standard;
+    bool plain = true;
+    for (int k = 0; k < 128; ++k) plain = plain && keyPitch(tet, standard, k) == k;
+    check(plain && !keysRetuned(tet, standard), "12-TET with no map is the ordinary keyboard");
+
+    // 13 steps to the tritave, from middle C, as a synth given only the scale has it.
+    Tuning tri;
+    std::string err;
+    check(parseScl("Tritave\n13\n126.797\n253.594\n443.7895\n570.5865\n697.3835\n887.579\n"
+                   "1014.376\n1141.173\n1331.3685\n1458.1655\n1584.9625\n1775.158\n3/1\n",
+                   "f", tri, err), "a tritave scale parses");
+    check(approx(keyPitch(tri, standard, 60), 60.0) && approx(keyPitch(tri, standard, 64), 65.705865) &&
+          approx(keyPitch(tri, standard, 73), 60.0 + 19.01955, 1e-5) &&
+          approx(keyPitch(tri, standard, 59), 60.0 + (1775.158 - 1901.955001) / 100.0, 1e-5),
+          "with no map each key is the next step, from middle C");
+    check(keyPitch(tri, standard, 127) < 0.0 && keyPitch(tri, standard, 0) < 0.0,
+          "a key tuned out of range is silent");
+
+    // White keys only, over a seven-step scale, tuned from A4.
+    const char* white =
+        "! white.kbm\n12\n0\n127\n60 ! middle\n69\n432.0\n7\n"
+        "0\nx\n1\nx\n2\n3\nx\n4\nx\n5\nx\n6\n";
+    const Tuning just = tuningFromBuiltin(builtinTunings[11]);
+    KeyMap m;
+    check(just.hash == "jimaj" && parseKbm(white, "white", m, err), "a map parses");
+    const double a = 69.0 + 12.0 * std::log2(432.0 / 440.0);
+    check(m.name == "white" && m.degrees.size() == 12 && m.middleKey == 60 && m.octaveDegree == 7,
+          "its fields are read");
+    check(approx(keyPitch(just, m, 69), a) &&
+          approx(keyPitch(just, m, 60), a - 12.0 * std::log2(5.0 / 3.0)) &&
+          approx(keyPitch(just, m, 72), a + 12.0 * std::log2(6.0 / 5.0)) &&
+          approx(keyPitch(just, m, 48), a - 12.0 * std::log2(10.0 / 3.0)),
+          "the keys play their degrees, tuned from the reference");
+    check(keyPitch(just, m, 61) < 0.0, "an unmapped key is silent");
+
+    KeyMap part;
+    check(parseKbm("0\n48\n72\n60\n69\n432\n0\n", "p", part, err) &&
+          approx(keyPitch(tet, part, 69), a) && keyPitch(tet, part, 73) == 73.0,
+          "a map of no size moves only the keys in its range");
+    check(parseKbm("3\r\n0\r\n127\r\n60\r\n60\r\n261.625565\r\n0\r\n0\r\n4\r\n", "s", part, err) &&
+          part.degrees == std::vector<int>({0, 4, KeyMap::kUnmapped}),
+          "keys a file stops short of are unmapped (and CRLF is fine)");
+    check(!parseKbm("12\n0\n127\n60\n69\n", "f", part, err), "a short file is refused");
+    check(!parseKbm("0\n0\n127\n60\n69\n-1\n0\n", "f", part, err), "a bad frequency is refused");
+    check(!parseKbm("2\n0\n127\n60\n61\n440\n0\n0\nx\n", "f", part, err),
+          "an unmapped reference key is refused");
+    check(!parseKbm("1\n0\n127\n60\n60\n440\n0\nq\n", "f", part, err), "a bad degree is refused");
 }
 
 void noteMatching()
@@ -374,15 +430,19 @@ protected:
 // Render the fixture with pattern 3 replaced by a 17-EDO pair of notes on beat 0.
 // Steps 5 and 6 (353 and 424 cents above the root) both round to the key four
 // semitones up.
-std::vector<Ev> renderTuned(const AppState& base, bool midi2)
+// `edit`, if given, sets up the pattern instead.
+std::vector<Ev> renderTuned(const AppState& base, bool midi2, void (*edit)(Pattern&) = nullptr)
 {
     AppState st = base;
     for (auto& p : st.timeline.patterns) p.notes.clear(), p.drumNotes.clear(), p.paramLanes.clear();
     Pattern* pat = findPattern(st.timeline, 3);
-    pat->tuning    = tuningFromBuiltin(builtinTunings[0]);
-    pat->rootPitch = 3;   // C
-    pat->notes.push_back({1000, 17 * 3 + 5, 0.0f, 2.0f, 0.8f});
-    pat->notes.push_back({1001, 17 * 3 + 6, 0.0f, 2.0f, 0.8f});
+    if (edit) edit(*pat);
+    else {
+        pat->tuning    = tuningFromBuiltin(builtinTunings[0]);
+        pat->rootPitch = 3;   // C
+        pat->notes.push_back({1000, 17 * 3 + 5, 0.0f, 2.0f, 0.8f});
+        pat->notes.push_back({1001, 17 * 3 + 6, 0.0f, 2.0f, 0.8f});
+    }
 
     auto song = std::make_unique<ObservableSong>(120.0f, 4, 4);
     LoopManager loopMgr;
@@ -492,6 +552,59 @@ void engineOutput(const AppState& base)
     check(on1.size() >= 2 && on1[0].d[1] == on1[1].d[1], "MIDI 1.0: both play the nearest key");
     check(on1.size() >= 2 && on1[0].pitch79 < 0 && on1[1].pitch79 < 0,
           "MIDI 1.0: no exact pitch is sent");
+
+    // A pianoroll pattern: keys 60 and 65 in 17-EDO, and one its map leaves out.
+    const std::vector<Ev> pr = ons(renderTuned(base, true, [](Pattern& p) {
+        p.type   = PatternType::PIANOROLL;
+        p.tuning = tuningFromBuiltin(builtinTunings[0]);
+        std::string err;
+        parseKbm("6\n0\n127\n60\n60\n261.6255653\n6\n0\n1\nx\n3\n4\n5\n", "gap", p.keyMap, err);
+        p.notes.push_back({1000, 60, 0.0f, 1.0f, 0.8f});
+        p.notes.push_back({1001, 62, 1.0f, 1.0f, 0.8f});
+        p.notes.push_back({1002, 65, 2.0f, 1.0f, 0.8f});
+    }));
+    bool tuned = pr.size() >= 2;
+    for (const auto& e : pr)
+        tuned = tuned && (e.pitch79 == ump::pitch79(60.0) || e.pitch79 == ump::pitch79(60 + 5 * 12.0 / 17));
+    check(tuned && pr[0].pitch79 != pr[1].pitch79,
+          "a tuned pianoroll's keys go out at their pitches, its silent key not at all");
+    const std::vector<Ev> pl = ons(renderTuned(base, true, [](Pattern& p) {
+        p.type = PatternType::PIANOROLL;
+        p.notes.push_back({1000, 62, 0.0f, 1.0f, 0.8f});
+    }));
+    check(!pl.empty() && pl[0].d[1] == 62 && pl[0].pitch79 < 0, "an untuned one is as it always was");
+}
+
+// Keys played live through a retuned keyboard, on a port that only speaks MIDI 1.0.
+void livePlaying()
+{
+    printf("live playing\n");
+    std::vector<std::vector<int>> out;
+    {
+        NoteAuditioner a;
+        a.setInstrRoute([](int) { return MidiInstrRoute{"p", 2}; });
+        a.setMidiSink([&](const std::string&, const uint8_t* d, int n) {
+            out.push_back(std::vector<int>(d, d + n));
+        });
+        using V = std::vector<std::vector<int>>;
+        a.noteOn(1, 64, 100, 65.706);
+        a.noteOff(1, 64);
+        check(out == V({{0x92, 66, 100}, {0x82, 66, 0}}), "a key sounds and ends on the nearest note");
+        out.clear();
+        a.noteOn(1, 60, 100, 60.1);
+        a.noteOn(1, 61, 90, 60.4);
+        const uint8_t touch[3] = {0xA0, 61, 50};
+        a.passThrough(1, touch, 3);
+        a.noteOff(1, 60);
+        check(out == V({{0x92, 60, 100}, {0x82, 60, 0}, {0x92, 60, 90}, {0xA2, 60, 50}}),
+              "letting one of two keys on the same note go leaves the other sounding");
+        a.noteOff(1, 61);
+        check(out.size() == 5 && out.back() == std::vector<int>({0x82, 60, 0}), "until it goes too");
+        out.clear();
+        a.noteOn(1, 60, 100);
+        a.noteOff(1, 60);
+        check(out == V({{0x92, 60, 100}, {0x82, 60, 0}}), "an untuned key is as it always was");
+    }
 }
 
 } // namespace
@@ -582,13 +695,49 @@ void customScales(const AppState& base)
     song.undo();
     check(scales.size() == 2 && scales[0].name == "Ptolemy", "and the removal undone");
 
+    KeyMap k1, k2;
+    parseKbm("0\n0\n127\n60\n69\n432\n0\n", "map", k1, err);
+    parseKbm("2\n1\n126\n61\n61\n300\n5\n0\nx\n", "map", k2, err);
+    KeyMap again = k1;
+    again.name = "other";
+    const auto& maps = song.get().customKeyMaps;
+    check(song.addCustomKeyMap(k1) == 0 && song.addCustomKeyMap(again) < 0 &&
+          song.addCustomKeyMap(k2) == 1 && maps[1].name == "map (2)",
+          "keyboard maps import the same way");
+    song.removeCustomKeyMap(0);
+    check(maps.size() == 1, "a keyboard map is removed");
+    song.undo();
+    check(maps.size() == 2, "and the removal undone");
+
     AppState st = base, back;
-    st.timeline.customScales = scales;
+    st.timeline.customScales  = scales;
+    st.timeline.customKeyMaps = maps;
+    Pattern* roll = findPattern(st.timeline, 3);
+    roll->type   = PatternType::PIANOROLL;
+    roll->tuning = scales[1];
+    roll->keyMap = maps[1];
     check(appStateFromJsonString(appStateToJsonString(st), back) &&
           back.timeline.customScales.size() == 2 &&
           sameScale(back.timeline.customScales[0], scales[0]) &&
           sameScale(back.timeline.customScales[1], scales[1]),
           "the song's scales survive a save and load");
+    const Pattern* rolled = findPattern(back.timeline, 3);
+    check(back.timeline.customKeyMaps == maps && rolled && rolled->keyMap == maps[1] &&
+          sameScale(rolled->tuning, scales[1]),
+          "so do its keyboard maps, and a pianoroll's tuning and map");
+    {
+        ObservableSong s2(120.0f, 4, 4);
+        s2.loadTimeline(back.timeline);
+        ObservablePattern op(&s2);
+        const Pattern* copy = s2.patternById(op.copyPattern(3));
+        check(copy && copy->keyMap == maps[1] && copy->tuning == rolled->tuning, "and a copy has both");
+        op.setPianorollTuning(3, {});
+        op.setPianorollKeyMap(3, {});
+        check(!patternIsTuned(*s2.patternById(3)), "and they can be set back to standard");
+        s2.undo();
+        check(s2.patternById(3)->keyMap == maps[1] && s2.patternById(3)->tuning.isTwelveTet(),
+              "each undone on its own");
+    }
     AppState none;
     check(appStateFromJsonString(appStateToJsonString(base), none) &&
           none.timeline.customScales.empty(), "a song with none loads with none");
@@ -598,6 +747,8 @@ int main(int argc, char** argv)
 {
     tuningMaths();
     sclParsing();
+    keyMaps();
+    livePlaying();
     noteMatching();
     rootRatios();
     justScales();

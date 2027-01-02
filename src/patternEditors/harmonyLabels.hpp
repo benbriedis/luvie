@@ -16,6 +16,8 @@
 std::string noteName(int n, int rootPitch, int chordIndex, bool useSharp);
 // The 12-TET note or quarter tone a fractional label pitch matches, or "".
 std::string tuningNoteMatch(double pitch, bool useSharp);
+// That, or failing one the nearest 12-TET note and how far off it is ("C5+16\u00a2").
+std::string tunedPitchName(double pitch, bool useSharp);
 
 class HarmonyLabels : public Fl_Widget {
 public:

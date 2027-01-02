@@ -18,13 +18,14 @@ add_library(luvie_core STATIC
     songEditor/patternNames.cpp
     outputs/observableInstrument.cpp loopManager.cpp loopModeController.cpp sceneBank.cpp
     patternEditors/patternPanel.cpp patternEditors/patternTimeSigPopup.cpp
+    patternEditors/tuningMenu.cpp patternEditors/pianorollSettingsPopup.cpp
     modern/inlineEditDispatch.cpp patternEditors/harmonyLabels.cpp songEditor/trackContextPopup.cpp
     patternEditors/drumGrid.cpp patternEditors/drumPatternEditor.cpp
     patternEditors/pianorollGrid.cpp patternEditors/pianorollEditor.cpp
     patternEditors/sliceController.cpp
     loopEditor.cpp loopContextPopup.cpp
     luvieApp.cpp songEditor/timelineIO.cpp modern/overlayWindow.cpp modern/collapsiblePane.cpp modern/modernDialog.cpp
-    theme.cpp customScalesOverlay.cpp
+    theme.cpp customTuningsOverlay.cpp
     outputs/outputsOverlay.cpp paramDotPopup.cpp paramDefPopup.cpp patternEditors/patternParamGrid.cpp
     outputs/jackPort.cpp
     outputs/rtMidiPort.cpp outputs/debugPort.cpp outputs/portRegistry.cpp jackShim.cpp

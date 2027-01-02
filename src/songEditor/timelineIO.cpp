@@ -105,6 +105,35 @@ static Tuning tuningFromJson(const json& j) {
     return t;
 }
 
+// Written in full, like a tuning; the default map writes nothing.
+static json keyMapToJson(const KeyMap& m) {
+    return {
+        {"name",         m.name},
+        {"firstKey",     m.firstKey},
+        {"lastKey",      m.lastKey},
+        {"middleKey",    m.middleKey},
+        {"refKey",       m.refKey},
+        {"refFreq",      m.refFreq},
+        {"octaveDegree", m.octaveDegree},
+        {"degrees",      m.degrees},
+    };
+}
+
+static KeyMap keyMapFromJson(const json& j) {
+    KeyMap m;
+    m.refFreq = j.value("refFreq", 0.0);
+    if (!(m.refFreq > 0.0)) return KeyMap{};
+    m.name         = j.value("name", std::string{});
+    m.firstKey     = std::clamp(j.value("firstKey",    0), 0, 127);
+    m.lastKey      = std::clamp(j.value("lastKey",   127), 0, 127);
+    m.middleKey    = std::clamp(j.value("middleKey",  60), 0, 127);
+    m.refKey       = std::clamp(j.value("refKey",     60), 0, 127);
+    m.octaveDegree = std::max(0, j.value("octaveDegree", 0));
+    m.degrees      = j.value("degrees", std::vector<int>{});
+    for (int& d : m.degrees) d = std::max<int>(KeyMap::kUnmapped, d);
+    return m;
+}
+
 static json patternToJson(const Pattern& p) {
     json jnotes = json::array();
     for (const auto& n : p.notes)     jnotes.push_back(noteToJson(n));
@@ -136,6 +165,7 @@ static json patternToJson(const Pattern& p) {
         {"rowLabels",    (int)p.rowLabels},
     };
     if (!p.tuning.isTwelveTet()) j["tuning"] = tuningToJson(p.tuning);
+    if (!p.keyMap.isDefault())   j["keyMap"] = keyMapToJson(p.keyMap);
     return j;
 }
 
@@ -156,6 +186,7 @@ static Pattern patternFromJson(const json& j) {
     p.snapEnabled  = j.value("snapEnabled", true);
     p.rowLabels    = (RowLabels)std::clamp(j.value("rowLabels", 0), 0, 2);
     if (j.contains("tuning")) p.tuning = tuningFromJson(j.at("tuning"));
+    if (j.contains("keyMap")) p.keyMap = keyMapFromJson(j.at("keyMap"));
     // Zoom was once stored as an index into the panel's dropdown, which adding
     // x0.5 and x0.2 reordered. A song saved before that carries "zoom" instead,
     // so map its index back to the percentage it stood for.
@@ -366,6 +397,8 @@ static json timelineToJson(const Timeline& tl) {
 
     json jscales = json::array();
     for (const auto& t : tl.customScales) jscales.push_back(tuningToJson(t));
+    json jmaps = json::array();
+    for (const auto& m : tl.customKeyMaps) jmaps.push_back(keyMapToJson(m));
 
     return {
         {"bpms",               jbpms},
@@ -377,6 +410,7 @@ static json timelineToJson(const Timeline& tl) {
         {"rowOrder",           jrows},
         {"loopOrder",          jloop},
         {"customScales",       jscales},
+        {"customKeyMaps",      jmaps},
         {"selectedTrackIndex", tl.selectedTrackIndex},
         {"selectedLaneId",     tl.selectedLaneId},
     };
@@ -421,6 +455,10 @@ static Timeline timelineFromJson(const json& j) {
     for (const auto& js : j.value("customScales", json::array())) {
         Tuning t = tuningFromJson(js);
         if (!t.isTwelveTet()) tl.customScales.push_back(std::move(t));
+    }
+    for (const auto& jm : j.value("customKeyMaps", json::array())) {
+        KeyMap m = keyMapFromJson(jm);
+        if (!m.isDefault()) tl.customKeyMaps.push_back(std::move(m));
     }
     tl.selectedTrackIndex = j.value("selectedTrackIndex", -1);
     tl.selectedLaneId     = j.value("selectedLaneId", -1);

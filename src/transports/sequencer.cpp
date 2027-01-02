@@ -485,11 +485,12 @@ bool Sequencer::buildSnapshot(Snapshot& newSnap)
             }
         } else {
             int chordIndex = chordIndexForHash(pat->chordHash);
-            const bool tuned = pat->type == PatternType::HARMONY && !pat->tuning.isTwelveTet();
+            const bool tuned = patternIsTuned(*pat);
             for (const Note& note : pat->notes) {
                 int32_t pitch79 = -1;
                 if (tuned) {
                     const double pitch = patternNotePitch(*pat, note, chordIndex);
+                    if (pitch < 0.0) continue;   // a pianoroll key with no note on it
                     pitch79 = static_cast<int32_t>(
                         std::clamp(std::lround(pitch * 512.0), 0L, 65535L));
                 }

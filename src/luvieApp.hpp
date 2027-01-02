@@ -48,7 +48,7 @@ class OutputsOverlay;
 class TransportOverlay;
 class KeyBindingsOverlay;
 class ThemesOverlay;
-class CustomScalesOverlay;
+class CustomTuningsOverlay;
 class StartupOverlay;
 
 // Builds and wires the shared Luvie UI layout (tabs, editors, transport bar, popups).
@@ -243,7 +243,7 @@ public:
     TransportOverlay*  transportOverlay = nullptr;
     KeyBindingsOverlay* keyBindingsOverlay = nullptr;
     ThemesOverlay*     themesOverlay = nullptr;
-    CustomScalesOverlay* customScalesOverlay = nullptr;
+    CustomTuningsOverlay* customTuningsOverlay = nullptr;
     StartupOverlay*    startupOverlay = nullptr;
 
     // ── MIDI input routing ───────────────────────────────────────────────────
@@ -278,6 +278,10 @@ public:
     // Every instrument with Pass through on that hears a message arriving on
     // `slot` (instrumentHears()): where it is sent straight on to, as played.
     std::vector<int> passThroughInstruments(int slot, const uint8_t* data, int len) const;
+    // The pianoroll pattern whose tuning a key played on instrument `instrId` is heard
+    // in: one recording it, the pattern on screen first, else the one on screen. Null
+    // when there is neither, and the key sounds as it is.
+    const Pattern* livePianoroll(int instrId);
     // Is any pattern armed to record?
     bool anyRecordArmed() const { return recorders.anyRecordArmed(); }
     // Fired whenever a Record toggle arms or disarms, including every one the

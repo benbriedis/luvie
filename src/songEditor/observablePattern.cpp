@@ -363,6 +363,7 @@ int ObservablePattern::copyPattern(int srcPatId)
     copy.chordHash = src->chordHash;
     copy.useSharp  = src->useSharp;
     copy.tuning    = src->tuning;
+    copy.keyMap    = src->keyMap;
     copy.divisions   = src->divisions;
     copy.snapEnabled = src->snapEnabled;
     copy.rowLabels   = src->rowLabels;
@@ -469,6 +470,28 @@ void ObservablePattern::changePatternHarmony(int patId, int root, std::string ch
     setPatternHarmony(patId, root, std::move(chordHash), sharp, std::move(tuning));
     if (oldSize != newSize || groupShift != 0)
         remapPatternNotes(patId, oldSize, newSize, groupShift);
+}
+
+void ObservablePattern::setPianorollTuning(int patId, Tuning tuning)
+{
+    for (auto& p : song_->data.patterns) {
+        if (p.id != patId || p.type != PatternType::PIANOROLL) continue;
+        if (p.tuning == tuning) return;
+        p.tuning = std::move(tuning);
+        song_->notify();
+        return;
+    }
+}
+
+void ObservablePattern::setPianorollKeyMap(int patId, KeyMap map)
+{
+    for (auto& p : song_->data.patterns) {
+        if (p.id != patId || p.type != PatternType::PIANOROLL) continue;
+        if (p.keyMap == map) return;
+        p.keyMap = std::move(map);
+        song_->notify();
+        return;
+    }
 }
 
 void ObservablePattern::setPatternDivisions(int patId, int divisions)

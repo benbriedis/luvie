@@ -11,7 +11,6 @@
 #include "timeSigSection.hpp"   // the Loop Editor's; its constructor lives here
 #include <cstdio>
 #include <FL/Fl.H>
-#include <FL/fl_ask.H>
 #include <FL/fl_draw.H>
 #include <FL/Fl_Window.H>
 #include <algorithm>
@@ -136,12 +135,15 @@ DivisionsSection::DivisionsSection(int x, int y, int h)
     : Fl_Flex(x, y, kWidth, h, Fl_Flex::HORIZONTAL),
       divLabel (0, 0, kLabelW,  h, "Div"),
       divChoice(0, 0, kChoiceW, h),
-      snapBtn  (0, 0, kBtnW,    h, "Snap")
+      snapBtn  (0, 0, kBtnW,    h, "Snap"),
+      gearBtn  (0, 0, kGearW,   h)
 {
     gap(kGap);
     fixed(&divLabel,  kLabelW);
     fixed(&divChoice, kChoiceW);
     fixed(&snapBtn,   kBtnW);
+    fixed(&gearBtn,   kGearW);
+    gearBtn.hide();
     end();
 }
 
@@ -192,6 +194,14 @@ TimeControls::TimeControls(int x, int y, int h)
     fixed(&barsSec,    BarsSection::kWidth);
     fixed(&divSec,     DivisionsSection::kWidth);
     end();
+}
+
+void TimeControls::showGear(bool show)
+{
+    if ((bool)divSec.gearBtn.visible() == show) return;
+    if (show) divSec.gearBtn.show(); else divSec.gearBtn.hide();
+    fixed(&divSec, divSec.width());
+    size(width(), h());
 }
 
 void TimeControls::draw()
@@ -266,6 +276,7 @@ PatternPanel::PatternPanel(int x, int y, int w, int h)
     initHarmonyControls();
     initZoomChoice();
     initTimeControls();
+    initGearBtn();
     initOutChoice();
     initRapidBtn();
     initGrowBtn();
@@ -301,7 +312,7 @@ std::vector<PanelRow> PatternPanel::buildLayout(int availW)
     };
     const std::vector<PanelItem> coloured = {
         {&harmonyControls, harmonyControls.width()},
-        {&timeControls,    TimeControls::kWidth},
+        {&timeControls,    timeControls.width()},
     };
     const PanelItem rapid{&rapidBtn, rapidBtnW};
     // Record is the one control packed against the right edge rather than flowing
@@ -534,6 +545,33 @@ void PatternPanel::initTimeControls()
     }, this);
 }
 
+void PatternPanel::initGearBtn()
+{
+    timeControls.divSec.gearBtn.setColours(TimeControls::kBg, kSnapActiveColor);
+    timeControls.divSec.gearBtn.callback([](Fl_Widget* w, void* d) {
+        auto* self = static_cast<PatternPanel*>(d);
+        const int patId = self->selectedPatternId();
+        if (patId != 0 && self->onPianorollSettings)
+            self->onPianorollSettings(patId, w->x(), w->y());
+    }, this);
+}
+
+// Lit while the pattern's keys are not the ordinary 12-TET ones, which nothing else
+// on the bar says; the tooltip says what they are.
+void PatternPanel::refreshGear()
+{
+    const Pattern* p = pattern ? pattern->song()->patternById(selectedPatternId()) : nullptr;
+    if (!p || p->type != PatternType::PIANOROLL) return;
+    std::string tip = "Tuning and keyboard map";
+    if (patternIsTuned(*p)) {
+        tip += "\nTuning: " + (p->tuning.isTwelveTet() ? std::string("12-TET") : p->tuning.name);
+        if (!p->keyMap.isDefault()) tip += "\nKeyboard map: " + p->keyMap.name;
+    }
+    auto& gear = timeControls.divSec.gearBtn;
+    gear.copy_tooltip(tip.c_str());
+    gear.setLit(patternIsTuned(*p));
+}
+
 void PatternPanel::initOutChoice()
 {
     outChoice.value(0);
@@ -673,46 +711,8 @@ void PatternPanel::populateChordChoice()
     // Tunings sit with the scales: each makes the rows every step of itself, the
     // way Chromatic does for 12-TET.
     if (showScale) {
-        // A name read from a .scl file is escaped the way chordDefs names are.
-        auto menuName = [](const std::string& n) {
-            std::string out;
-            for (char c : n) {
-                if (c == '/') out += "\\/";
-                else if (c == '&') out += "&&";
-                else if (c == '\\') out += "\\\\";
-                else out += c;
-            }
-            return out;
-        };
-        for (int i = 0; i < numBuiltinTunings; ++i) {
-            const BuiltinTuning& b = builtinTunings[i];
-            // A built-in sits in Microtonal unless it names a menu of its own.
-            const std::string path = std::string(b.submenu ? b.submenu : "Microtonal") + "/";
-            cc.add((path + b.name).c_str(), 0, nullptr, (void*)(kTuningItemBase + i));
-        }
-        const bool customIsScale = customTuning_.kind == Tuning::Kind::Scale;
-        if (!customTuning_.isTwelveTet() && !customIsScale)
-            cc.add(("Microtonal/" + menuName(customTuning_.name)).c_str(), 0, nullptr,
-                   (void*)kCustomTuningItem);
-        cc.add("Microtonal/Other EDO\u2026", 0, nullptr, (void*)kNewEdoItem);
-
-        // The song's imported scales (Settings > Custom scales), then a scale this
-        // pattern has that the song no longer lists.
-        const auto& scales = pattern ? pattern->get().customScales : std::vector<Tuning>{};
-        bool nameTaken = false;
-        for (int i = 0; i < (int)scales.size(); ++i) {
-            cc.add(("Custom/" + menuName(scales[i].name)).c_str(), 0, nullptr,
-                   (void*)(kCustomScaleBase + i));
-            nameTaken = nameTaken || scales[i].name == customTuning_.name;
-        }
-        if (customIsScale) {
-            std::string name = menuName(customTuning_.name);
-            if (nameTaken) name += " (this pattern's)";
-            cc.add(("Custom/" + name).c_str(), 0, nullptr, (void*)kCustomTuningItem);
-        }
-        if (scales.empty() && !customIsScale)
-            cc.add("Custom/None yet: Settings \u203a Custom scales", 0, nullptr,
-                   (void*)kNoCustomScalesItem, FL_MENU_INACTIVE);
+        tuningMenu::addItems(cc, pattern ? pattern->get().customScales : std::vector<Tuning>{},
+                             customTuning_);
     }
     cc.styleItems();
     cc.value(firstChordItem(cc));
@@ -724,15 +724,8 @@ void PatternPanel::populateChordChoice()
 // there is none.
 void PatternPanel::selectChordItem(intptr_t data)
 {
-    auto& cc = harmonyControls.chordSec.chordChoice;
-    for (int i = 0; i < cc.size(); ++i) {
-        const Fl_Menu_Item& it = cc.menu()[i];
-        if (it.label() && !(it.flags & FL_SUBMENU) && (intptr_t)it.user_data() == data) {
-            cc.value(i);
-            lastChordItem_ = i;
-            break;
-        }
-    }
+    const int i = tuningMenu::select(harmonyControls.chordSec.chordChoice, data);
+    if (i >= 0) lastChordItem_ = i;
 }
 
 // A pick from the chord/scale menu. The item that asks for more (another EDO) does
@@ -743,15 +736,12 @@ void PatternPanel::chordChoicePicked()
     const Fl_Menu_Item* m = cc.mvalue();
     const intptr_t data = m ? (intptr_t)m->user_data() : 0;
 
-    auto restore = [&]() { cc.value(lastChordItem_); cc.redraw(); };
-
-    if (data == kNewEdoItem) {
-        const char* in = fl_input("Equal divisions of the octave (1-127):", "12");
-        const int n = in ? std::atoi(in) : 0;
-        if (n < 1 || n > 127) { restore(); return; }
-        customTuning_ = edoTuning(n);
+    if (data == tuningMenu::kOtherEdo) {
+        Tuning t = tuningMenu::askEdo();
+        if (t.isTwelveTet()) { cc.value(lastChordItem_); cc.redraw(); return; }
+        customTuning_ = std::move(t);
         populateChordChoice();
-        selectChordItem(kCustomTuningItem);
+        selectChordItem(tuningMenu::kPatternTuning);
     } else {
         lastChordItem_ = cc.value();
     }
@@ -769,22 +759,12 @@ void PatternPanel::setParams(int root, std::string_view chordHash, bool sharp,
     // A tuned pattern is shown under Scale, where the tunings are.
     showScale = !tuning.isTwelveTet() || chordDefs[chord].isScale;
     harmonyControls.chordSec.chordScaleBtn.set(!showScale);
-    const int builtin = builtinTuningIndex(tuning);
-    // One of the song's imported scales, if the pattern's tuning is one of them.
-    int songScale = -1;
-    if (pattern && !tuning.isTwelveTet() && builtin < 0) {
-        const auto& scales = pattern->get().customScales;
-        for (int i = 0; i < (int)scales.size() && songScale < 0; ++i)
-            if (sameScale(scales[i], tuning)) songScale = i;
-    }
-    if (!tuning.isTwelveTet() && builtin < 0 && songScale < 0) customTuning_ = tuning;
+    // The menu entry: a chordDefs index, or the tuning's.
+    const intptr_t item = tuning.isTwelveTet() ? (intptr_t)chord
+        : tuningMenu::itemFor(tuning, pattern ? pattern->get().customScales : std::vector<Tuning>{});
+    if (item == tuningMenu::kPatternTuning) customTuning_ = tuning;
     populateChordChoice();
-    // Select the menu item whose user_data carries this chordDefs index, or the
-    // pattern's tuning.
-    if (tuning.isTwelveTet())  selectChordItem(chord);
-    else if (builtin >= 0)     selectChordItem(kTuningItemBase + builtin);
-    else if (songScale >= 0)   selectChordItem(kCustomScaleBase + songScale);
-    else                       selectChordItem(kCustomTuningItem);
+    selectChordItem(item);
     // An octave-repeating tuning has no octave of its own, so the choice keeps
     // the last one picked, ready for the next tuning that needs one.
     if (!tuningRepeatsAtOctave(tuning))
@@ -910,7 +890,9 @@ void PatternPanel::refreshHarmony()
     int patId = selectedPatternId();
     for (const auto& p : pattern->get().patterns) {
         if (p.id != patId) continue;
-        setParams(p.rootPitch, p.chordHash, p.useSharp, p.tuning);
+        // A pianoroll's tuning is its own affair (see refreshGear).
+        setParams(p.rootPitch, p.chordHash, p.useSharp,
+                  p.type == PatternType::HARMONY ? p.tuning : Tuning{});
         return;
     }
 }
@@ -1010,6 +992,7 @@ void PatternPanel::setPattern(ObservablePattern* tl)
 
 void PatternPanel::configureHarmonyRow()
 {
+    timeControls.showGear(false);
     harmonyControls.show();
     rapidBtn.show();
     // The harmony editor cannot record, so the toggles go away. Only hidden: the
@@ -1023,6 +1006,7 @@ void PatternPanel::configureHarmonyRow()
 
 void PatternPanel::configureDrumRow()
 {
+    timeControls.showGear(false);
     harmonyControls.hide();
     if (rapidBtn.value()) {
         rapidBtn.value(0);
@@ -1039,6 +1023,7 @@ void PatternPanel::configureDrumRow()
 
 void PatternPanel::configurePianorollRow()
 {
+    timeControls.showGear(true);
     harmonyControls.hide();
     if (rapidBtn.value()) {
         rapidBtn.value(0);
@@ -1081,6 +1066,7 @@ void PatternPanel::onTimelineChanged()
     refreshHarmony();
     refreshRootTooltip();   // the trigger instrument may have been renamed
     refreshDivisions();
+    refreshGear();
     refreshZoom();
     // Push the freshly-loaded pattern's harmony/divisions/zoom to the editors so
     // switching patterns reinterprets pitches, snapping and zoom for the newly

@@ -24,9 +24,9 @@ From left to right the pitch control panel contains:
 - A chord/scale toggle button. This will change what is shown in the next dropdown.
 - A chord or scale dropdown that lists a large number of available chords or
   scales. These are divided into categories.
-  Currently only scales and chords belonging to the 12-tone well-tempered scale
-  are included. 
-  I would like to extend to microtonal scales soon (NB this requires good MIDI 2.0 support).
+  The scales include microtonal and just intonation tunings, and any
+  [custom tunings](02-basics.md#custom-tunings) the project has imported. These need a
+  [MIDI 2.0 port](03-io.md#midi-20-ports) to be heard exactly.
 
 In addition it should be noted that the user is free to shift pitches manually
 by selecting multiple notes, clicking and dragging.

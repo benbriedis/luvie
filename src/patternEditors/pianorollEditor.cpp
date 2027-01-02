@@ -4,6 +4,8 @@
 #include "pianorollEditor.hpp"
 #include "inlineEditDispatch.hpp"
 #include "cursors.hpp"
+#include "harmonyLabels.hpp"          // tunedPitchName
+#include "modern/accidentalText.hpp"
 #include <FL/fl_draw.H>
 #include <FL/Fl.H>
 #include <algorithm>
@@ -32,6 +34,14 @@ PianorollLabels::PianorollLabels(int x, int y, int w, int numRows, int rowHeight
 
 PianorollLabels::~PianorollLabels() { Fl::remove_timeout(clearFlashCb, this); }
 
+void PianorollLabels::setTuning(const Tuning& t, const KeyMap& m)
+{
+    if (t == tuning && m == keyMap) return;
+    tuning = t;
+    keyMap = m;
+    redraw();
+}
+
 void PianorollLabels::flash(int midi)
 {
     flashMidi = midi;
@@ -57,6 +67,8 @@ void PianorollLabels::draw()
     fl_color(borderCol);
     fl_rectf(x() + w() - 1, y(), 1, h());
 
+    const bool tuned = keysRetuned(tuning, keyMap);
+    const int  steps = tuningGroupSteps(tuning);
     fl_font(FL_HELVETICA, 10);
     for (int r = 0; r < numRows; r++) {
         int midiNote = rowOffset + numRows - 1 - r;
@@ -68,6 +80,23 @@ void PianorollLabels::draw()
         }
         fl_color(FL_WHITE);
         auto it = noteNames.find(midiNote);
+        if (tuned) {
+            const int tone = keyTone(tuning, keyMap, midiNote);
+            const int step = tone == kNoTone ? 0 : ((tone % steps) + steps) % steps;
+            if (step != 0)
+                fl_draw(std::to_string(step).c_str(), x() + HarmonyLabels::kStepIndent, ry,
+                        w(), rowHeight, FL_ALIGN_LEFT);
+            if (it == noteNames.end() && fallbackNoteNames) {
+                const double pitch = keyPitch(tuning, keyMap, midiNote);
+                if (pitch < 0.0) continue;   // silent: the grid greys its row
+                fl_push_clip(x(), ry, w() - 3, rowHeight);
+                accidentalText::draw(tunedPitchName(pitch, true).c_str(), x(), ry, w() - 3,
+                                     rowHeight, FL_ALIGN_RIGHT, FL_WHITE, FL_HELVETICA, 10);
+                fl_pop_clip();
+                fl_font(FL_HELVETICA, 10);
+                continue;
+            }
+        }
         std::string label = it != noteNames.end() ? it->second
                           : fallbackNoteNames ? midiNoteName(midiNote)
                           : std::to_string(midiNote);
@@ -98,7 +127,12 @@ int PianorollLabels::handle(int event)
             int midiNote, rowY, rowH;
             if (rowAt(Fl::event_y(), midiNote, rowY, rowH)) {
                 flash(midiNote);
-                if (onRowClicked) onRowClicked(midiNote);
+                if (onTunedRowClicked && keysRetuned(tuning, keyMap)) {
+                    const double pitch = keyPitch(tuning, keyMap, midiNote);
+                    if (pitch >= 0.0) onTunedRowClicked(pitch);
+                } else if (onRowClicked) {
+                    onRowClicked(midiNote);
+                }
             }
         }
         return 1;
@@ -268,6 +302,8 @@ void PianorollEditor::applyCurrentNoteNames()
     auto it = pat ? allNoteNames.find(pat->instrumentId) : allNoteNames.end();
     labels.setNoteNames(it != allNoteNames.end() ? it->second : std::map<int, std::string>{});
     labels.setFallbackNoteNames(!pat || patternShowsNoteNames(*pat));
+    const bool pianoroll = pat && pat->type == PatternType::PIANOROLL;
+    labels.setTuning(pianoroll ? pat->tuning : Tuning{}, pianoroll ? pat->keyMap : KeyMap{});
 }
 
 void PianorollEditor::resize(int x, int y, int w, int h)
