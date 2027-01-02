@@ -57,7 +57,7 @@ double HarmonyLabels::tonePitch(int n) const {
 }
 
 // How near a pitch must come to a 12-TET note to go by its name alone.
-static constexpr double kNoteMatchCents = 10.0;
+static constexpr double kNoteMatchCents = 20.0;
 
 static std::string spell(int midi, bool useSharp)
 {

@@ -216,7 +216,9 @@ proper signs, as long as the note is a capital letter. Words such as 'Ebow' are 
 'Reset note name' takes your name away again.
 
 A keyboard you play is heard in the tuning too, on instruments with **Pass through**
-on: the tuning of the pattern recording that instrument, or else of the one selected.
+on. Each instrument uses the tuning of its own pianoroll pattern: the one that is recording,
+or else the one you last selected for that instrument. So with the keyboard split between
+two instruments, each half keeps its own tuning whichever pattern is on screen.
 What is recorded is the key you pressed, so you can change the tuning afterwards.
 
 To be heard exactly, the instrument needs a

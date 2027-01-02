@@ -23,6 +23,7 @@
 #include "harmonyLabels.hpp"
 #include "modern/accidentalText.hpp"
 #include "noteAuditioner.hpp"
+#include "liveTuning.hpp"
 #include "loopManager.hpp"
 #include "observablePattern.hpp"
 #include "observableSong.hpp"
@@ -207,7 +208,10 @@ void noteMatching()
     check(rowToMidi(48, 3, chrom) == 60 && rowToMidi(48, 0, chrom) == 69, "and play it");
     check(tunedPitchName(60.0, true) == "C4" && tunedPitchName(63.06, false) == "Eb4" &&
           tunedPitchName(62.94, true) == "D#4",
-          "within 10 cents it is the note, spelt by the sharp/flat setting");
+          "within 20 cents it is the note, spelt by the sharp/flat setting");
+    check(tunedPitchName(63.1564, true) == "D#4" && tunedPitchName(63.8631, true) == "E4" &&
+          tunedPitchName(60.21, true) == "C4+" && tunedPitchName(59.79, true) == "C4\u2212",
+          "pure thirds are plain, 21 cents is not");
     const char* minus = "\u2212";
     bool up = true;
     const char* want[] = {"A4", "A4+", "A#4-", "A#4", "A#4+", "B4-", "B4", "B4+", "C5-", "C5"};
@@ -599,6 +603,56 @@ void engineOutput(const AppState& base)
     check(!pl.empty() && pl[0].d[1] == 62 && pl[0].pitch79 < 0, "an untuned one is as it always was");
 }
 
+// Which pattern's tuning each instrument is played in: a piano (1) and a bass (2) on
+// two halves of one keyboard.
+void liveTunings()
+{
+    printf("live tuning per instrument\n");
+    Timeline tl;
+    auto add = [&tl](int id, PatternType type, int instr) {
+        Pattern p{};
+        p.id = id; p.type = type; p.instrumentId = instr;
+        tl.patterns.push_back(p);
+        Track t{};
+        Lane  l{};
+        l.id = id + 100; l.patternId = id;
+        t.lanes.push_back(l);
+        tl.tracks.push_back(t);
+    };
+    add(10, PatternType::PIANOROLL, 1);
+    add(11, PatternType::PIANOROLL, 1);
+    add(12, PatternType::HARMONY, 1);
+    add(20, PatternType::PIANOROLL, 2);
+    LiveTuning live;
+    int armed = 0;
+    auto show = [&](int track) {
+        tl.selectedTrackIndex = track;
+        tl.selectedLaneId = tl.tracks[track].lanes[0].id;
+        live.update(tl);
+    };
+    auto pat = [&](int instr) {
+        const Pattern* p = live.patternFor(tl, instr, [&](int id) { return id == armed; });
+        return p ? p->id : 0;
+    };
+    show(3);
+    check(pat(2) == 20 && pat(1) == 10, "with the bass's pattern shown, the piano uses its first");
+    show(1);
+    check(pat(1) == 11 && pat(2) == 20, "the pattern shown is its instrument's");
+    show(3);
+    check(pat(1) == 11, "and stays so when the bass's is shown instead");
+    armed = 10;
+    check(pat(1) == 10, "one recording comes first");
+    armed = 0;
+    show(2);
+    check(pat(1) == 0, "a harmony pattern shown leaves keys as they are");
+    show(1); show(3);
+    tl.patterns.erase(tl.patterns.begin() + 1);
+    check(pat(1) == 10, "a deleted pattern is forgotten");
+    check(pat(3) == 0, "an instrument with no pianoroll pattern has no tuning");
+    live.reset(tl);
+    check(pat(1) == 10 && pat(2) == 20, "a newly loaded song starts afresh");
+}
+
 // Keys played live through a retuned keyboard, on a port that only speaks MIDI 1.0.
 void livePlaying()
 {
@@ -774,6 +828,7 @@ int main(int argc, char** argv)
     tuningMaths();
     sclParsing();
     keyMaps();
+    liveTunings();
     livePlaying();
     noteMatching();
     rowLabels();

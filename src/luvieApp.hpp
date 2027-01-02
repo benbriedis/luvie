@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <FL/Fl_Group.H>
+#include "patternEditors/liveTuning.hpp"
 #include "editor.hpp"
 #include "itransport.hpp"
 #include "itimelineobserver.hpp"
@@ -279,9 +280,9 @@ public:
     // `slot` (instrumentHears()): where it is sent straight on to, as played.
     std::vector<int> passThroughInstruments(int slot, const uint8_t* data, int len) const;
     // The pianoroll pattern whose tuning a key played on instrument `instrId` is heard
-    // in: one recording it, the pattern on screen first, else the one on screen. Null
-    // when there is neither, and the key sounds as it is.
+    // in, or null if it sounds as it is (see LiveTuning).
     const Pattern* livePianoroll(int instrId);
+    LiveTuning liveTuning;
     // Is any pattern armed to record?
     bool anyRecordArmed() const { return recorders.anyRecordArmed(); }
     // Fired whenever a Record toggle arms or disarms, including every one the

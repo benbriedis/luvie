@@ -106,6 +106,7 @@ void LuvieApp::EditorSwitcher::onTimelineChanged() {
     } else {
         app->drumEd->hide(); app->pianorollEd->hide(); app->harmonyEd->show();
     }
+    app->liveTuning.update(data);
     // Runs on every timeline notify, but updateMidiTarget() returns immediately
     // unless the visible editor actually changed.
     app->updateMidiTarget();
@@ -203,18 +204,8 @@ std::vector<int> LuvieApp::passThroughInstruments(int slot, const uint8_t* data,
 const Pattern* LuvieApp::livePianoroll(int instrId)
 {
     if (!song_) return nullptr;
-    auto plays = [instrId](const Pattern* p) {
-        return p && p->type == PatternType::PIANOROLL && p->instrumentId == instrId;
-    };
-    const Pattern* shown = song_->patternById(song_->get().patternIdForSelectedLane());
-    if (!plays(shown)) shown = nullptr;
-    if (shown && recorders.recordArmed(shown->id)) return shown;
-    const Pattern* armed = nullptr;
-    recorders.forEachRecording([&](PatternRecorder& r) {
-        const Pattern* p = song_->patternById(r.patternId());
-        if (!armed && plays(p)) armed = p;
-    });
-    return armed ? armed : shown;
+    return liveTuning.patternFor(song_->get(), instrId,
+                                 [this](int patId) { return recorders.recordArmed(patId); });
 }
 
 void LuvieApp::setHarmonyRootTrigger(int instrId, bool edited)
@@ -1629,6 +1620,7 @@ void LuvieApp::applyLoopState(bool loopMode, const std::vector<int>& activePatte
     // Every load comes through here, and a loaded project starts with nothing
     // armed: the arms were for patterns of the project it replaced.
     recorders.clear();
+    if (song_) liveTuning.reset(song_->get());   // nor anything shown yet but its selection
     syncArmButtons();
     if (onRecordArmChanged) onRecordArmChanged();
     applyingLoopState = true;
